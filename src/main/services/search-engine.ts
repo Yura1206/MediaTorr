@@ -103,7 +103,8 @@ export class SearchEngine {
   async check(onProgress?: (state: ProviderState) => void): Promise<ProviderState[]> {
     return Promise.all(this.providers.map(async (provider) => {
       try {
-        const signal = AbortSignal.timeout(6_000);
+        const timeoutMs = provider.id === 'rutracker' ? 12_000 : 6_000;
+        const signal = AbortSignal.timeout(timeoutMs);
         await provider.check(signal);
         const state: ProviderState = { id: provider.id, name: provider.name, enabled: true, status: 'ok' as const };
         onProgress?.(state);

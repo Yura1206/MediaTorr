@@ -286,13 +286,20 @@ function getRuTrackerWorker(sess: Electron.Session): BrowserWindow {
   return ruTrackerWorker;
 }
 
+function getSignalError(signal?: AbortSignal): Error {
+  if (signal?.reason && (signal.reason.name === 'TimeoutError' || String(signal.reason).toLowerCase().includes('timeout'))) {
+    return new ProviderError('RuTracker timeout', 'Время ожидания ответа RuTracker истекло');
+  }
+  return new Error('Поиск отменён');
+}
+
 async function fetchRuTrackerPage(
   url: string,
   signal?: AbortSignal,
-  timeoutMs = 10000
+  timeoutMs = 12000
 ): Promise<string> {
   return runInRuTrackerQueue(async () => {
-    if (signal?.aborted) throw new Error('Поиск отменён');
+    if (signal?.aborted) throw getSignalError(signal);
     const rutrackerSession = session.fromPartition('persist:rutracker');
     if (storage.rutrackerAuth?.cookie) {
       await syncRuTrackerCookies(storage.rutrackerAuth.cookie, rutrackerSession);
@@ -320,7 +327,7 @@ async function fetchRuTrackerPage(
         abortListener = () => {
           clearTimeout(timer);
           try { win.webContents.stop(); } catch {}
-          reject(new Error('Поиск отменён'));
+          reject(getSignalError(signal));
         };
         signal.addEventListener('abort', abortListener, { once: true });
       }
@@ -334,7 +341,8 @@ async function fetchRuTrackerPage(
       });
       await Promise.race([loadPromise, timeoutPromise]);
     } catch (err: any) {
-      if (timedOut || signal?.aborted) throw err;
+      if (timedOut) throw new ProviderError('RuTracker timeout', 'Время ожидания ответа RuTracker истекло');
+      if (signal?.aborted) throw getSignalError(signal);
       const currentUrl = win.webContents.getURL();
       if (!currentUrl || currentUrl === 'about:blank') {
         throw new ProviderError(err?.message || 'Load failed', 'Не удалось загрузить страницу RuTracker');
@@ -346,7 +354,7 @@ async function fetchRuTrackerPage(
     }
 
     while (Date.now() - start < timeoutMs) {
-      if (signal?.aborted) throw new Error('Поиск отменён');
+      if (signal?.aborted) throw getSignalError(signal);
       const title = win.getTitle();
       const isChallenging =
         title.toLowerCase().includes('момент') ||
@@ -728,6 +736,9 @@ app.whenReady().then(async () => {
 
   if (storage.rutrackerAuth?.cookie) {
     await syncRuTrackerCookies(storage.rutrackerAuth.cookie, rutrackerSession);
+    if (storage.rutrackerAuth.authorized) {
+      getRuTrackerWorker(rutrackerSession);
+    }
   }
 
   engine = new SearchEngine([
