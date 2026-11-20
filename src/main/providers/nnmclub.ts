@@ -64,7 +64,7 @@ export class NnmClubProvider implements TorrentProvider {
         contentType,
         season: correlated.season,
         seasons: correlated.seasons,
-        part: extractPart(rawTitle),
+        part: contentType === 'movie' ? extractPart(rawTitle) : undefined,
         resolution: extractResolution(rawTitle, qualityAliases),
         dynamicRange: extractDynamicRange(rawTitle),
         studios,

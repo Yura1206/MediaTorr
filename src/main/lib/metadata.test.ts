@@ -85,6 +85,9 @@ describe('метаданные релизов', () => {
     expect(extractPart('Три богатыря и Шамаханская царица (2010)')).toBe(4);
     expect(extractPart('Три богатыря и Пуп Земли (2023)')).toBe(12);
     expect(extractPart('Фантастические твари: Тайны Дамблдора / Fantastic Beasts: The Secrets of Dumbledore (2022)')).toBe(3);
+    // Spinoff series should NEVER be parsed as franchise part
+    expect(extractPart('Властелин колец: Кольца власти / The Lord of the Rings: The Rings of Power / Сезон 1 (серии 1-8 из 8) (2022)')).toBeUndefined();
+    expect(extractPart('Властелин колец: Кольца власти / Сезон 2 [01-08 из 08] (2024)')).toBeUndefined();
     expect(extractStudios('LostFilm, русская озвучка')).toContain('LostFilm');
     expect(extractStudios('Релиз: Кубик в кубе')).toContain('Кубик в кубе');
     expect(extractStudios('Перевод: Cinema Tone Production')).toContain('Cinema Tone Production');

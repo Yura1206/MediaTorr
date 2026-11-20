@@ -169,6 +169,7 @@ function hasActualCorrection(original: string, candidate: string): boolean {
 
 export default function App() {
   const [query, setQuery] = useState('');
+  const [searchedQuery, setSearchedQuery] = useState('');
   const [exact, setExact] = useState(false);
   const [contentType, setContentType] = useState<ContentType>('all');
   const [results, setResults] = useState<TorrentResult[]>([]);
@@ -292,20 +293,20 @@ export default function App() {
   }, [filters, sort]);
 
   useEffect(() => {
-    if (!searched || searching || results.length > 0 || !query || query.length < 3) {
+    if (!searched || searching || results.length > 0 || !searchedQuery || searchedQuery.length < 3) {
       setDidYouMean(null);
       return;
     }
     let active = true;
-    void window.torrentApi.correctQuery?.(query).then((corrected) => {
-      if (active && corrected && hasActualCorrection(query, corrected)) {
+    void window.torrentApi.correctQuery?.(searchedQuery).then((corrected) => {
+      if (active && corrected && hasActualCorrection(searchedQuery, corrected)) {
         setDidYouMean(corrected);
       }
     });
     return () => {
       active = false;
     };
-  }, [searched, searching, results.length, query]);
+  }, [searched, searching, results.length, searchedQuery]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -517,9 +518,10 @@ export default function App() {
   }, [yearsList, filters.years]);
 
   const facets = useMemo(() => {
-    const rawParts = uniqueNumbers(results.map((item) => item.part));
+    const movieResults = results.filter((item) => item.contentType === 'movie');
+    const rawParts = uniqueNumbers(movieResults.map((item) => item.part));
     const hasSequels = rawParts.some((p) => p >= 2);
-    const hasUnspecifiedMovies = results.some((item) => item.part === undefined && item.contentType === 'movie');
+    const hasUnspecifiedMovies = movieResults.some((item) => item.part === undefined);
     const parts = (hasSequels && hasUnspecifiedMovies && !rawParts.includes(1))
       ? [1, ...rawParts].sort((a, b) => a - b)
       : rawParts;
@@ -554,6 +556,8 @@ export default function App() {
     const id = crypto.randomUUID();
     requestId.current = id;
     setQuery(clean);
+    setSearchedQuery(clean);
+    setFilters(emptyFilters());
     setSearching(true);
     setSearched(true);
     setResults([]);
@@ -1390,8 +1394,9 @@ export default function App() {
     )}
     {searched && !searching && results.length === 0 && (
       <EmptyState
+        className="empty-not-found"
         icon={
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <rect x="2" y="2" width="20" height="20" rx="3" ry="3" />
             <line x1="7" y1="2" x2="7" y2="22" />
             <line x1="17" y1="2" x2="17" y2="22" />
@@ -1402,7 +1407,7 @@ export default function App() {
             <line x1="17" y1="7" x2="22" y2="7" />
           </svg>
         }
-        title={query ? `По запросу «${query}» ничего не найдено` : 'Раздачи не найдены'}
+        title={searchedQuery ? `По запросу «${searchedQuery}» ничего не найдено` : 'Раздачи не найдены'}
         description="Возможно, фильм ещё не вышел в прокат или на цифровых носителях, либо в названии допущена ошибка. Попробуйте уточнить формулировку или проверьте каталоги позже."
         suggestedQuery={didYouMean}
         onApplySuggestion={(corrected) => {
@@ -2850,6 +2855,7 @@ function EmptyState({
   title,
   description,
   isInitial,
+  className,
   suggestedQuery,
   onApplySuggestion
 }: {
@@ -2857,11 +2863,12 @@ function EmptyState({
   title: string;
   description?: string;
   isInitial?: boolean;
+  className?: string;
   suggestedQuery?: string | null;
   onApplySuggestion?: (q: string) => void;
 }) {
   return (
-    <div className={`empty ${isInitial ? 'empty-initial' : ''}`}>
+    <div className={`empty ${isInitial ? 'empty-initial' : ''} ${className || ''}`}>
       <span className="empty-icon">{icon}</span>
       <h2>{title}</h2>
       {description ? <p>{description}</p> : null}
@@ -3128,7 +3135,7 @@ function SettingsDialog({
                   <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px', fontWeight: 600 }}>
                     Шлюзы трекеров:
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', alignItems: 'center', fontSize: '13px' }}>
                     <span style={{ color: '#cbd5e1' }}>🥇 Основной шлюз (Cloudflare):</span>
                     {gatewayTestResults?.worker ? (
                       <span style={{ fontWeight: 650, color: gatewayTestResults.worker.ok ? '#22c55e' : '#ef4444' }}>
@@ -3138,7 +3145,7 @@ function SettingsDialog({
                       <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
                     )}
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', alignItems: 'center', fontSize: '13px' }}>
                     <span style={{ color: '#cbd5e1' }}>🥈 Резервный шлюз (Supabase):</span>
                     {gatewayTestResults?.backup ? (
                       <span style={{ fontWeight: 650, color: gatewayTestResults.backup.ok ? '#22c55e' : '#ef4444' }}>
@@ -3188,7 +3195,7 @@ function SettingsDialog({
                   </div>
                   {posterSourcesResults ? (
                     posterSourcesResults.sources.map((src) => (
-                      <div key={src.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                      <div key={src.id} style={{ display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', fontSize: '13px' }}>
                         <span style={{ color: '#cbd5e1' }}>• {src.name}:</span>
                         <span style={{ fontWeight: 650, color: src.status === 'ok' ? '#22c55e' : '#ef4444' }}>
                           {src.status === 'ok' ? `✓ Доступен (${src.durationMs} мс)` : `✗ ${src.message}`}
@@ -3197,15 +3204,15 @@ function SettingsDialog({
                     ))
                   ) : (
                     <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', fontSize: '13px' }}>
                         <span style={{ color: '#cbd5e1' }}>• TorrentKino:</span>
                         <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', fontSize: '13px' }}>
                         <span style={{ color: '#cbd5e1' }}>• Film.ru:</span>
                         <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', fontSize: '13px' }}>
                         <span style={{ color: '#cbd5e1' }}>• Кинопоиск:</span>
                         <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
                       </div>

@@ -782,6 +782,14 @@ const CANONICAL_FRANCHISES: FranchisePattern[] = [
 export function extractPart(value: string): number | undefined {
   if (!value) return undefined;
 
+  // Исключаем спиноффы сериалов от ложного включения в номерные части оригинальных кинофраншиз
+  if (/кольца\s*власти|rings\s*of\s*power/i.test(value)) {
+    return undefined;
+  }
+  if (/дом\s*дракона|house\s*of\s*the\s*dragon/i.test(value)) {
+    return undefined;
+  }
+
   // 0. Canonical movie franchises with specific subtitles (Harry Potter, LOTR, Star Wars, Pirates, etc.)
   for (const franchise of CANONICAL_FRANCHISES) {
     if (franchise.franchiseKeywords.test(value)) {
@@ -790,6 +798,16 @@ export function extractPart(value: string): number | undefined {
           return item.part;
         }
       }
+    }
+  }
+
+  // Если релиз содержит явные признаки сериала (сезоны, серии, s01e01, 1-8 серий),
+  // то числа в названии относятся к сериям, а не к номеру части фильма!
+  if (/\b(?:сезон[а-я]*|сери[йия]|серий|s\d{1,2}|e\d{1,2}|\d+\s*из\s*\d+)\b/iu.test(value)) {
+    // Разрешаем только если явно написано "фильм N" или "часть N"
+    const explicitPart = value.match(/(?:^|[^\p{L}\p{N}])(?:часть|part|фильм|film)\s*(?:№|#)?\s*(\d{1,2})\b/iu);
+    if (!explicitPart) {
+      return undefined;
     }
   }
 

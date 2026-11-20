@@ -236,7 +236,7 @@ export class TorrentKinoProvider implements TorrentProvider {
             year: correlated.year,
             years: correlated.years,
             contentType: isSeries ? 'series' : 'movie',
-            part: extractPart(rawTitle) ?? extractPart(defaultRawTitle),
+            part: !isSeries ? (extractPart(rawTitle) ?? extractPart(defaultRawTitle)) : undefined,
             season: correlated.season,
             seasons: correlated.seasons,
             resolution,

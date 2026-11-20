@@ -879,6 +879,32 @@ th:last-child { width: 10%; }
 .empty.empty-initial .empty-icon { width: 154px; height: 154px; border-width: 2px; border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.08); box-shadow: 0 0 40px rgba(56, 189, 248, 0.12); margin-bottom: 22px; }
 .empty.empty-initial .empty-icon .search-mag-icon { width: 73px; height: 73px; color: #38bdf8; }
 .empty.empty-initial h2 { font-size: 31px; font-weight: 700; color: #ffffff; letter-spacing: -0.01em; margin: 0; }
+.empty.empty-not-found {
+  min-height: calc(100vh - 280px);
+  margin: auto 0;
+}
+.empty.empty-not-found .empty-icon {
+  width: 96px;
+  height: 96px;
+  border-width: 2px;
+  border-color: rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.1);
+  box-shadow: 0 0 35px rgba(56, 189, 248, 0.16);
+  margin-bottom: 20px;
+}
+.empty.empty-not-found h2 {
+  font-size: 24px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+  margin-bottom: 10px;
+}
+.empty.empty-not-found p {
+  font-size: 15px;
+  line-height: 1.6;
+  max-width: 580px;
+  color: #94a3b8;
+}
 .pagination { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 0 4px; margin-top: 6px; }
 .pagination .page { min-width: 31px; height: 30px; padding: 0 8px; color: #cbd5e1; border: 1px solid #334155; border-radius: 6px; background: #1e293b; }
 .pagination .page:hover:not(:disabled) { color: #ffffff; border-color: #3b82f6; background: #2563eb; }
