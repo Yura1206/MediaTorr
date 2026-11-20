@@ -8,9 +8,16 @@ export type SearchProgressCallback = (payload: {
   providerState: ProviderState;
 }) => void;
 
+export type PosterResolver = (title: string, year?: number, pageUrl?: string, contentType?: string) => Promise<string | null>;
+
 export class SearchEngine {
   private readonly active = new Map<string, AbortController>();
-  constructor(private readonly providers: TorrentProvider[], private readonly settings: () => AppSettings, private readonly addHistory: (query: string) => void) {}
+  constructor(
+    private readonly providers: TorrentProvider[],
+    private readonly settings: () => AppSettings,
+    private readonly addHistory: (query: string) => void,
+    private readonly posterResolver?: PosterResolver
+  ) {}
 
   async search(request: SearchRequest, onProgress?: SearchProgressCallback): Promise<SearchResponse> {
     this.cancel(request.requestId);
@@ -55,6 +62,38 @@ export class SearchEngine {
               : normalTitleMatches(request.query, item);
             return titleMatches && (request.contentType === 'all' || item.contentType === request.contentType);
           });
+          if (this.posterResolver && matches.length > 0 && !controller.signal.aborted) {
+            const uniqueTitles = new Map<string, { title: string; year?: number; contentType?: string }>();
+            for (const item of matches) {
+              if (!item.poster) {
+                const key = `${item.title.toLowerCase()}:${item.year ?? ''}:${item.contentType ?? ''}`;
+                if (!uniqueTitles.has(key)) {
+                  uniqueTitles.set(key, { title: item.title, year: item.year, contentType: item.contentType });
+                }
+              }
+            }
+
+            if (uniqueTitles.size > 0) {
+              await Promise.all(
+                Array.from(uniqueTitles.entries()).map(async ([key, info]) => {
+                  try {
+                    const poster = await this.posterResolver!(info.title, info.year, undefined, info.contentType);
+                    if (poster) {
+                      for (const item of matches) {
+                        const itemKey = `${item.title.toLowerCase()}:${item.year ?? ''}:${item.contentType ?? ''}`;
+                        if (itemKey === key) {
+                          item.poster = poster;
+                        }
+                      }
+                    }
+                  } catch {
+                    // ignore
+                  }
+                })
+              );
+            }
+          }
+
           if (!controller.signal.aborted) {
             onProgress?.({
               requestId: request.requestId,

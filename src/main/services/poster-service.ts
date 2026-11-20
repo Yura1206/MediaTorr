@@ -1033,7 +1033,7 @@ export class PosterService {
       }
     };
 
-    const sources = await Promise.all([testTk(), testKp(), testFilmRu()]);
+    const sources = await Promise.all([testTk(), testFilmRu(), testKp()]);
     return {
       film,
       sources
@@ -1087,7 +1087,7 @@ export class PosterService {
       const isBypass = Boolean(getGatewayConfig().bypassBlocking);
 
       // Если обход блокировок ВКЛЮЧЕН: строго 3 российских источника НАПРЯМУЮ БЕЗ ШЛЮЗОВ
-      // 1. TorrentKino -> 2. Кинопоиск -> 3. Film.ru (опрашиваются параллельно для скорости)
+      // 1. TorrentKino -> 2. Film.ru -> 3. Кинопоиск (опрашиваются параллельно для скорости)
       if (isBypass) {
         const tkPromise = (async () => {
           if (cleanTitle) {
@@ -1101,16 +1101,16 @@ export class PosterService {
           return null;
         })();
 
-        const kpPromise = cleanTitle
-          ? this.fetchKinopoiskPoster(cleanTitle, year, contentType, pageUrl, rawTitle)
-          : Promise.resolve(null);
-
         const filmRuPromise = cleanTitle
           ? this.fetchFilmRuPoster(cleanTitle, year, contentType, rawTitle)
           : Promise.resolve(null);
 
-        const [tkPoster, kpPoster, filmRuPoster] = await Promise.all([tkPromise, kpPromise, filmRuPromise]);
-        const catalogPoster = tkPoster || kpPoster || filmRuPoster;
+        const kpPromise = cleanTitle
+          ? this.fetchKinopoiskPoster(cleanTitle, year, contentType, pageUrl, rawTitle)
+          : Promise.resolve(null);
+
+        const [tkPoster, filmRuPoster, kpPoster] = await Promise.all([tkPromise, filmRuPromise, kpPromise]);
+        const catalogPoster = tkPoster || filmRuPoster || kpPoster;
         if (catalogPoster) {
           return storePoster(catalogPoster);
         }

@@ -19,6 +19,12 @@ const contentTypeFilterLabels: Record<Exclude<ContentType, 'all'>, string> = { m
 const initialSort: SortState = { field: 'relevance', direction: 'desc' };
 const PAGE_SIZE = 48;
 const globalRatingsCache = new Map<string, FilmRatings | null>();
+const globalPosterCache = new Map<string, string>();
+
+function getPosterCacheKey(title: string, year?: number, contentType?: string): string {
+  const clean = title.toLowerCase().replace(/[\(\[\{].*?[\)\]\}]/g, ' ').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().replace(/\s+/g, ' ');
+  return `${clean}:${year ?? ''}:${contentType ?? ''}`;
+}
 
 function getRatingCacheKey(title: string, year?: number, contentType?: string): string {
   const clean = title
@@ -510,11 +516,20 @@ export default function App() {
     }
   }, [yearsList, filters.years]);
 
-  const facets = useMemo(() => ({
-    seasons: seasonsList,
-    parts: uniqueNumbers(results.map((item) => item.part)),
-    years: yearsList
-  }), [seasonsList, results, yearsList]);
+  const facets = useMemo(() => {
+    const rawParts = uniqueNumbers(results.map((item) => item.part));
+    const hasSequels = rawParts.some((p) => p >= 2);
+    const hasUnspecifiedMovies = results.some((item) => item.part === undefined && item.contentType === 'movie');
+    const parts = (hasSequels && hasUnspecifiedMovies && !rawParts.includes(1))
+      ? [1, ...rawParts].sort((a, b) => a - b)
+      : rawParts;
+
+    return {
+      seasons: seasonsList,
+      parts,
+      years: yearsList
+    };
+  }, [seasonsList, results, yearsList]);
 
   const availableProviders = useMemo(() => {
     const map = new Map<string, string>();
@@ -1860,20 +1875,36 @@ function GridCard({
   onSelect(): void;
   onPlayInPlayer(): void;
 }) {
-  const [posterUrl, setPosterUrl] = useState<string | null>(null);
-  const [imgLoaded, setImgLoaded] = useState(false);
+  const cacheKey = getPosterCacheKey(item.title, item.year, item.contentType);
+  const initialPoster = item.poster || globalPosterCache.get(cacheKey) || globalPosterCache.get(item.title.toLowerCase()) || null;
+  const [posterUrl, setPosterUrl] = useState<string | null>(initialPoster);
+  const [imgLoaded, setImgLoaded] = useState(Boolean(initialPoster));
 
   useEffect(() => {
     let active = true;
+    if (posterUrl) {
+      if (!globalPosterCache.has(cacheKey)) {
+        globalPosterCache.set(cacheKey, posterUrl);
+        globalPosterCache.set(item.title.toLowerCase(), posterUrl);
+      }
+      return;
+    }
+    const cached = globalPosterCache.get(cacheKey) || globalPosterCache.get(item.title.toLowerCase());
+    if (cached) {
+      setPosterUrl(cached);
+      return;
+    }
     void window.torrentApi.resolvePoster(item.title, item.year, item.pageUrl, item.contentType).then((url) => {
       if (active && url) {
+        globalPosterCache.set(cacheKey, url);
+        globalPosterCache.set(item.title.toLowerCase(), url);
         setPosterUrl(url);
       }
     });
     return () => {
       active = false;
     };
-  }, [item.title, item.year, item.pageUrl, item.contentType]);
+  }, [item.title, item.year, item.pageUrl, item.contentType, posterUrl, cacheKey]);
 
   return (
     <div
@@ -1986,19 +2017,35 @@ function TorrentDetailModal({
   onToast(msg: string): void;
 }) {
   const cacheKey = getRatingCacheKey(item.title, item.year, item.contentType);
-  const [posterUrl, setPosterUrl] = useState<string | null>(null);
+  const posterCacheKey = getPosterCacheKey(item.title, item.year, item.contentType);
+  const initialPoster = item.poster || globalPosterCache.get(posterCacheKey) || globalPosterCache.get(item.title.toLowerCase()) || null;
+  const [posterUrl, setPosterUrl] = useState<string | null>(initialPoster);
   const [ratings, setRatings] = useState<FilmRatings | null>(() => globalRatingsCache.get(cacheKey) ?? null);
   const [ratingsLoading, setRatingsLoading] = useState(() => !globalRatingsCache.has(cacheKey));
 
   useEffect(() => {
     let active = true;
+    if (posterUrl) {
+      if (!globalPosterCache.has(posterCacheKey)) {
+        globalPosterCache.set(posterCacheKey, posterUrl);
+        globalPosterCache.set(item.title.toLowerCase(), posterUrl);
+      }
+      return;
+    }
+    const cached = globalPosterCache.get(posterCacheKey) || globalPosterCache.get(item.title.toLowerCase());
+    if (cached) {
+      setPosterUrl(cached);
+      return;
+    }
     void window.torrentApi.resolvePoster(item.title, item.year, item.pageUrl, item.contentType).then((url) => {
       if (active && url) {
+        globalPosterCache.set(posterCacheKey, url);
+        globalPosterCache.set(item.title.toLowerCase(), url);
         setPosterUrl(url);
       }
     });
     return () => { active = false; };
-  }, [item.title, item.year, item.pageUrl, item.contentType]);
+  }, [item.title, item.year, item.pageUrl, item.contentType, posterUrl, posterCacheKey]);
 
   useEffect(() => {
     let active = true;
@@ -2924,33 +2971,12 @@ function SettingsDialog({
         <div className="setting-block">
           <div className="setting-head">
             <h3>Обход блокировок трекеров в РФ</h3>
-            <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-              <button
-                className="secondary"
-                type="button"
-                onClick={() => void handleTestPosterSources()}
-                disabled={testingPosterSources || !draft.bypassBlocking}
-                style={{ width: '155px', minWidth: '155px', textAlign: 'center', whiteSpace: 'nowrap' }}
-                title="Проверить прямую загрузку постеров (TorrentKino, Кинопоиск, Film.ru)"
-              >
-                {testingPosterSources ? 'Проверяем…' : 'Проверить постеры'}
-              </button>
-              <button
-                className="primary"
-                type="button"
-                onClick={() => void handleTestGateways()}
-                disabled={testingGateways || !draft.bypassBlocking}
-                style={{ width: '155px', minWidth: '155px', textAlign: 'center', whiteSpace: 'nowrap' }}
-              >
-                {testingGateways ? 'Проверяем…' : 'Проверить шлюзы'}
-              </button>
-            </div>
           </div>
           <p className="setting-description">
             Использование прокси-шлюзов для доступа к трекерам
           </p>
 
-          <div style={{ display: 'flex', gap: '14px', marginTop: '16px', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', gap: '14px', marginTop: '16px', marginBottom: draft.bypassBlocking ? '16px' : '6px' }}>
             <button
               type="button"
               className={draft.bypassBlocking ? 'primary' : 'secondary'}
@@ -3001,36 +3027,115 @@ function SettingsDialog({
             </button>
           </div>
 
-          {draft.bypassBlocking && gatewayTestResults && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 14px', background: '#0b0f17', border: '1px solid #1e293b', borderRadius: '8px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
-                <span style={{ color: '#cbd5e1' }}>🥇 Основной шлюз (Cloudflare):</span>
-                <span style={{ fontWeight: 650, color: gatewayTestResults.worker?.ok ? '#22c55e' : '#ef4444' }}>
-                  {gatewayTestResults.worker?.ok ? '✓ Доступен' : `✗ ${gatewayTestResults.worker?.error || 'Недоступен'}`}
-                </span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
-                <span style={{ color: '#cbd5e1' }}>🥈 Резервный шлюз (Supabase):</span>
-                <span style={{ fontWeight: 650, color: gatewayTestResults.backup?.ok ? '#22c55e' : '#ef4444' }}>
-                  {gatewayTestResults.backup?.ok ? '✓ Доступен' : `✗ ${gatewayTestResults.backup?.error || 'Недоступен'}`}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {draft.bypassBlocking && posterSourcesResults && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 14px', background: '#0b0f17', border: '1px solid #1e293b', borderRadius: '8px', marginTop: '10px' }}>
-              <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px' }}>
-                Тест загрузки постеров (фильм «{posterSourcesResults.film}» напрямую без шлюзов):
-              </div>
-              {posterSourcesResults.sources.map((src) => (
-                <div key={src.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
-                  <span style={{ color: '#cbd5e1' }}>• {src.name}:</span>
-                  <span style={{ fontWeight: 650, color: src.status === 'ok' ? '#22c55e' : '#ef4444' }}>
-                    {src.status === 'ok' ? `✓ Доступен (${src.durationMs} мс)` : `✗ ${src.message}`}
-                  </span>
+          {draft.bypassBlocking && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '10px' }}>
+              {/* Блок шлюзов */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 14px', background: '#0b0f17', border: '1px solid #1e293b', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px', fontWeight: 600 }}>
+                    Шлюзы трекеров:
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                    <span style={{ color: '#cbd5e1' }}>🥇 Основной шлюз (Cloudflare):</span>
+                    {gatewayTestResults?.worker ? (
+                      <span style={{ fontWeight: 650, color: gatewayTestResults.worker.ok ? '#22c55e' : '#ef4444' }}>
+                        {gatewayTestResults.worker.ok ? '✓ Доступен' : `✗ ${gatewayTestResults.worker.error || 'Недоступен'}`}
+                      </span>
+                    ) : (
+                      <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                    <span style={{ color: '#cbd5e1' }}>🥈 Резервный шлюз (Supabase):</span>
+                    {gatewayTestResults?.backup ? (
+                      <span style={{ fontWeight: 650, color: gatewayTestResults.backup.ok ? '#22c55e' : '#ef4444' }}>
+                        {gatewayTestResults.backup.ok ? '✓ Доступен' : `✗ ${gatewayTestResults.backup.error || 'Недоступен'}`}
+                      </span>
+                    ) : (
+                      <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
+                    )}
+                  </div>
                 </div>
-              ))}
+
+                <div>
+                  <button
+                    className="primary"
+                    type="button"
+                    onClick={() => void handleTestGateways()}
+                    disabled={testingGateways}
+                    style={{
+                      width: '165px',
+                      padding: '9px 16px',
+                      fontSize: '13px',
+                      display: 'inline-flex',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    {testingGateways ? 'Проверяем…' : 'Проверить шлюзы'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Блок источников постеров */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 14px', background: '#0b0f17', border: '1px solid #1e293b', borderRadius: '8px' }}>
+                  <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px', fontWeight: 600 }}>
+                    {posterSourcesResults
+                      ? `Источники постеров (напрямую без шлюзов, фильм «${posterSourcesResults.film}»):`
+                      : 'Источники постеров (напрямую без шлюзов):'}
+                  </div>
+                  {posterSourcesResults ? (
+                    posterSourcesResults.sources.map((src) => (
+                      <div key={src.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                        <span style={{ color: '#cbd5e1' }}>• {src.name}:</span>
+                        <span style={{ fontWeight: 650, color: src.status === 'ok' ? '#22c55e' : '#ef4444' }}>
+                          {src.status === 'ok' ? `✓ Доступен (${src.durationMs} мс)` : `✗ ${src.message}`}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                        <span style={{ color: '#cbd5e1' }}>• TorrentKino:</span>
+                        <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                        <span style={{ color: '#cbd5e1' }}>• Film.ru:</span>
+                        <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                        <span style={{ color: '#cbd5e1' }}>• Кинопоиск (Yandex CDN):</span>
+                        <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div>
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() => void handleTestPosterSources()}
+                    disabled={testingPosterSources}
+                    style={{
+                      width: '165px',
+                      padding: '9px 16px',
+                      fontSize: '13px',
+                      display: 'inline-flex',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                      whiteSpace: 'nowrap'
+                    }}
+                    title="Проверить прямую загрузку постеров (TorrentKino, Film.ru, Кинопоиск)"
+                  >
+                    {testingPosterSources ? 'Проверяем…' : 'Проверить постеры'}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>

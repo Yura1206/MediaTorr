@@ -379,9 +379,69 @@ export function extractSeasons(value: string): number[] {
   return single !== undefined ? [single] : [];
 }
 
+const ROMAN_MAP: Record<string, number> = {
+  i: 1, ii: 2, iii: 3, iv: 4, v: 5,
+  vi: 6, vii: 7, viii: 8, ix: 9, x: 10,
+  xi: 11, xii: 12, xiii: 13, xiv: 14, xv: 15,
+  xvi: 16, xvii: 17, xviii: 18, xix: 19, xx: 20
+};
+
 export function extractPart(value: string): number | undefined {
-  const match = value.match(/(?:часть|part|глава|chapter)\s*(?:№|#)?\s*(\d{1,2})\b/iu);
-  return match ? Number(match[1]) : undefined;
+  if (!value) return undefined;
+
+  // 1. Explicit keyword: часть / part / глава / chapter / vol / volume / выпуск + number (1..99)
+  const kwMatch = value.match(/(?:^|[^\p{L}\p{N}])(?:часть|part|глава|chapter|vol(?:ume)?|выпуск)\s*(?:№|#)?\s*(\d{1,2})\b/iu);
+  if (kwMatch) return Number(kwMatch[1]);
+
+  // 2. Keyword + Roman numerals: часть II, part IV, chapter 3
+  const romanKwMatch = value.match(/(?:^|[^\p{L}\p{N}])(?:часть|part|глава|chapter)\s*(?:№|#)?\s*(xx|xix|xviii|xvii|xvi|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)\b/iu);
+  if (romanKwMatch) {
+    const val = ROMAN_MAP[romanKwMatch[1].toLowerCase()];
+    if (val !== undefined) return val;
+  }
+
+  // Отрезаем технический хвост релиза (кодеки, звук, рипы, размеры)
+  const cut = value.search(TECHNICAL_START);
+  const cleanTitle = (cut > 0 ? value.slice(0, cut) : value)
+    .replace(/\[[^\]]*\]/g, ' ')
+    .trim();
+
+  // 3. Roman numerals attached to title: e.g. "Рокки IV", "Saw II", "Кошмар на улице Вязов III"
+  const romanTitleMatch = cleanTitle.match(/[\p{L}]\s+(xx|xix|xviii|xvii|xvi|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii)\b(?:\s*[:\-–—/|]|\s*\([12]\d{3}\)|\s*$)/iu);
+  if (romanTitleMatch) {
+    const val = ROMAN_MAP[romanTitleMatch[1].toLowerCase()];
+    if (val !== undefined) return val;
+  }
+
+  // 4. Number attached to main title before subtitle / separator / year:
+  // e.g. "Кошмар на улице Вязов 3: Воины сна"
+  // "A Nightmare on Elm Street 3: Dream Warriors"
+  // "Терминатор 2: Судный день"
+  // "Один дома 2 (1992)"
+  // "Матрица 4: Воскрешение / The Matrix Resurrections (2021)"
+  const titlePartMatch = cleanTitle.match(/(?:^|[\s/])([\p{L}][\p{L}\s.'"-]*?)\s+(\d{1,2})\s*(?:[:\-–—|]|\([12]\d{3}\)|\s*\/)/iu);
+  if (titlePartMatch) {
+    const prefix = titlePartMatch[1].toLowerCase().trim();
+    if (!/(?:сезон|сезона|сезоны|серия|серии|серий|\bs)$/iu.test(prefix)) {
+      const num = Number(titlePartMatch[2]);
+      if (num >= 1 && num <= 25) return num;
+    }
+  }
+
+  // 5. Title ending with number before release tags or end of clean title:
+  // e.g. "Джон Уик 4"
+  // "Форсаж 9"
+  // "Шрек 2"
+  const endNumMatch = cleanTitle.match(/(?:^|[\s/])([\p{L}][\p{L}\s.'"-]*?)\s+(\d{1,2})\s*$/iu);
+  if (endNumMatch) {
+    const prefix = endNumMatch[1].toLowerCase().trim();
+    if (!/(?:сезон|сезона|сезоны|серия|серии|серий|\bs)$/iu.test(prefix)) {
+      const num = Number(endNumMatch[2]);
+      if (num >= 1 && num <= 25) return num;
+    }
+  }
+
+  return undefined;
 }
 
 export function isTechnicalAudioJunk(val: string): boolean {

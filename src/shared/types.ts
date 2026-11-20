@@ -17,6 +17,7 @@ export interface TorrentResult {
   season?: number;
   seasons?: number[];
   part?: number;
+  poster?: string;
   resolution: Resolution;
   dynamicRange: DynamicRange;
   studios: string[];

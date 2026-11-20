@@ -59,6 +59,14 @@ describe('метаданные релизов', () => {
     expect(extractSeasons('Звёзды в джунглях [сезон 1-14 выпуск]')).toEqual([1]);
     expect(extractSeasons('Звёзды в джунглях [1-3 сезоны]')).toEqual([1, 2, 3]);
     expect(extractPart('Дюна: Часть 2')).toBe(2);
+    expect(extractPart('Кошмар на улице Вязов 3: Воины сна / A Nightmare on Elm Street 3: Dream Warriors (1987) HDRip-AVC')).toBe(3);
+    expect(extractPart('Кошмар на улице Вязов 7: Новый Кошмар / New Nightmare (1994) HDRip-AVC')).toBe(7);
+    expect(extractPart('Рокки IV / Rocky IV (1985) BDRip')).toBe(4);
+    expect(extractPart('Пила II / Saw II (2005) BDRip')).toBe(2);
+    expect(extractPart('Терминатор 2: Судный день / Terminator 2: Judgment Day (1991) BDRip')).toBe(2);
+    expect(extractPart('Джон Уик 4 / John Wick: Chapter 4')).toBe(4);
+    expect(extractPart('Кошмар на улице Вязов / A Nightmare on Elm Street (1984) HDRip-AVC')).toBeUndefined();
+    expect(extractPart('Викинги [3 сезон] (2015)')).toBeUndefined();
     expect(extractStudios('LostFilm, русская озвучка')).toContain('LostFilm');
     expect(extractStudios('Релиз: Кубик в кубе')).toContain('Кубик в кубе');
     expect(extractStudios('Перевод: Cinema Tone Production')).toContain('Cinema Tone Production');
