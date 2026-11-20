@@ -386,15 +386,173 @@ const ROMAN_MAP: Record<string, number> = {
   xvi: 16, xvii: 17, xviii: 18, xix: 19, xx: 20
 };
 
+interface FranchisePattern {
+  franchiseKeywords: RegExp;
+  parts: Array<{ part: number; pattern: RegExp }>;
+}
+
+const CANONICAL_FRANCHISES: FranchisePattern[] = [
+  // Гарри Поттер / Harry Potter
+  {
+    franchiseKeywords: /гарри\s*поттер|harry\s*potter/i,
+    parts: [
+      { part: 8, pattern: /дары\s*смерти.*?(?:часть\s*2|part\s*2|2\b)|deathly\s*hallows.*?(?:part\s*2|2\b)|\b2011\b.*?дары\s*смерти|дары\s*смерти.*?\b2011\b/i },
+      { part: 7, pattern: /дары\s*смерти|deathly\s*hallows/i },
+      { part: 6, pattern: /принц[\s-]*полукровка|half[\s-]*blood\s*prince/i },
+      { part: 5, pattern: /орден\s*феникса|order\s*of\s*the\s*phoenix/i },
+      { part: 4, pattern: /кубок\s*огня|goblet\s*of\s*fire/i },
+      { part: 3, pattern: /узник\s*азкабана|prisoner\s*of\s*azkaban/i },
+      { part: 2, pattern: /тайная\s*комната|chamber\s*of\s*secrets/i },
+      { part: 1, pattern: /философский\s*камень|sorcerer'?s\s*stone|philosopher'?s\s*stone/i }
+    ]
+  },
+  // Властелин колец / The Lord of the Rings
+  {
+    franchiseKeywords: /властелин\s*колец|lord\s*of\s*the\s*rings/i,
+    parts: [
+      { part: 3, pattern: /возвращение\s*(?:короля|государя)|return\s*of\s*the\s*king/i },
+      { part: 2, pattern: /две\s*(?:крепости|башни|сорванные\s*башни)|two\s*towers/i },
+      { part: 1, pattern: /братство\s*кольца|fellowship\s*of\s*the\s*ring/i }
+    ]
+  },
+  // Хоббит / The Hobbit
+  {
+    franchiseKeywords: /хоббит|the\s*hobbit/i,
+    parts: [
+      { part: 3, pattern: /битва\s*(?:пяти|5)\s*воинств|battle\s*of\s*the\s*five\s*armies/i },
+      { part: 2, pattern: /пустошь\s*смауга|desolation\s*of\s*smaug/i },
+      { part: 1, pattern: /нежданное\s*путешествие|an\s*unexpected\s*journey/i }
+    ]
+  },
+  // Пираты Карибского моря / Pirates of the Caribbean
+  {
+    franchiseKeywords: /пираты\s*карибского\s*моря|pirates\s*of\s*the\s*caribbean/i,
+    parts: [
+      { part: 5, pattern: /мертвецы\s*не\s*рассказывают\s*сказки|dead\s*men\s*tell\s*no\s*tales/i },
+      { part: 4, pattern: /на\s*странных\s*берегах|on\s*stranger\s*tides/i },
+      { part: 3, pattern: /на\s*краю\s*света|at\s*world'?s\s*end/i },
+      { part: 2, pattern: /сундук\s*мертвеца|dead\s*man'?s\s*chest/i },
+      { part: 1, pattern: /проклятие\s*(?:черной|чёрной)\s*жемчужины|curse\s*of\s*the\s*black\s*pearl/i }
+    ]
+  },
+  // Сумерки / Twilight
+  {
+    franchiseKeywords: /сумерки|twilight/i,
+    parts: [
+      { part: 5, pattern: /рассвет.*?(?:часть\s*2|part\s*2|2\b)|breaking\s*dawn.*?(?:part\s*2|2\b)/i },
+      { part: 4, pattern: /рассвет|breaking\s*dawn/i },
+      { part: 3, pattern: /затмение|eclipse/i },
+      { part: 2, pattern: /новолуние|new\s*moon/i }
+    ]
+  },
+  // Голодные игры / The Hunger Games
+  {
+    franchiseKeywords: /голодные\s*игры|hunger\s*games/i,
+    parts: [
+      { part: 5, pattern: /баллада\s*о\s*змеях|ballad\s*of\s*songbirds/i },
+      { part: 4, pattern: /сойка[\s-]*пересмешница.*?(?:часть\s*2|part\s*2|2\b)|mockingjay.*?(?:part\s*2|2\b)/i },
+      { part: 3, pattern: /сойка[\s-]*пересмешница|mockingjay/i },
+      { part: 2, pattern: /и\s*вспыхнет\s*пламя|catching\s*fire/i }
+    ]
+  },
+  // Звёздные войны / Star Wars
+  {
+    franchiseKeywords: /зв[её]здные\s*войны|star\s*wars/i,
+    parts: [
+      { part: 9, pattern: /скайуокер.*восход|rise\s*of\s*skywalker|эпизод\s*(?:ix|9)|episode\s*(?:ix|9)/i },
+      { part: 8, pattern: /последние\s*джедаи|last\s*jedi|эпизод\s*(?:viii|8)|episode\s*(?:viii|8)/i },
+      { part: 7, pattern: /пробуждение\s*силы|force\s*awakens|эпизод\s*(?:vii|7)|episode\s*(?:vii|7)/i },
+      { part: 6, pattern: /возвращение\s*джедая|return\s*of\s*the\s*jedi|эпизод\s*(?:vi|6)|episode\s*(?:vi|6)/i },
+      { part: 5, pattern: /империя\s*наносит\s*ответный\s*удар|empire\s*strikes\s*back|эпизод\s*(?:v|5)|episode\s*(?:v|5)/i },
+      { part: 4, pattern: /новая\s*надежда|a\s*new\s*hope|эпизод\s*(?:iv|4)|episode\s*(?:iv|4)/i },
+      { part: 3, pattern: /месть\s*ситхов|revenge\s*of\s*the\s*sith|эпизод\s*(?:iii|3)|episode\s*(?:iii|3)/i },
+      { part: 2, pattern: /атака\s*клонов|attack\s*of\s*the\s*clones|эпизод\s*(?:ii|2)|episode\s*(?:ii|2)/i },
+      { part: 1, pattern: /скрытая\s*угроза|phantom\s*menace|эпизод\s*(?:i|1)|episode\s*(?:i|1)/i }
+    ]
+  },
+  // Миссия невыполнима / Mission: Impossible
+  {
+    franchiseKeywords: /миссия\s*невыполнима|mission\s*impossible/i,
+    parts: [
+      { part: 7, pattern: /смертельная\s*расплата|dead\s*reckoning/i },
+      { part: 6, pattern: /последствия|fallout/i },
+      { part: 5, pattern: /племя\s*изгоев|rogue\s*nation/i },
+      { part: 4, pattern: /протокол\s*фантом|ghost\s*protocol/i }
+    ]
+  },
+  // Мстители / The Avengers
+  {
+    franchiseKeywords: /мстители|the\s*avengers/i,
+    parts: [
+      { part: 4, pattern: /финал|endgame/i },
+      { part: 3, pattern: /война\s*бесконечности|infinity\s*war/i },
+      { part: 2, pattern: /эра\s*альтрона|age\s*of\s*ultron/i }
+    ]
+  },
+  // Матрица / The Matrix
+  {
+    franchiseKeywords: /матрица|the\s*matrix/i,
+    parts: [
+      { part: 4, pattern: /воскрешение|resurrections/i },
+      { part: 3, pattern: /революция|revolutions/i },
+      { part: 2, pattern: /перезагрузка|reloaded/i }
+    ]
+  },
+  // Индиана Джонс / Indiana Jones
+  {
+    franchiseKeywords: /индиана\s*джонс|indiana\s*jones/i,
+    parts: [
+      { part: 5, pattern: /колесо\s*судьбы|dial\s*of\s*destiny/i },
+      { part: 4, pattern: /королевство\s*хрустального\s*черепа|kingdom\s*of\s*the\s*crystal\s*skull/i },
+      { part: 3, pattern: /последний\s*крестовый\s*поход|last\s*crusade/i },
+      { part: 2, pattern: /храм\s*судьбы|temple\s*of\s*doom/i },
+      { part: 1, pattern: /в\s*поисках\s*утраченного\s*ковчега|raiders\s*of\s*the\s*lost\s*ark/i }
+    ]
+  },
+  // Ледниковый период / Ice Age
+  {
+    franchiseKeywords: /ледниковый\s*период|ice\s*age/i,
+    parts: [
+      { part: 5, pattern: /столкновение\s*неизбежно|collision\s*course/i },
+      { part: 4, pattern: /континентальный\s*дрейф|continental\s*drift/i },
+      { part: 3, pattern: /эра\s*динозавров|dawn\s*of\s*the\s*dinosaurs/i },
+      { part: 2, pattern: /глобальное\s*потепление|the\s*meltdown/i }
+    ]
+  },
+  // Шрек / Shrek
+  {
+    franchiseKeywords: /шрек|shrek/i,
+    parts: [
+      { part: 4, pattern: /навсегда|forever\s*after/i },
+      { part: 3, pattern: /третий|the\s*third/i }
+    ]
+  }
+];
+
 export function extractPart(value: string): number | undefined {
   if (!value) return undefined;
 
-  // 1. Explicit keyword: часть / part / глава / chapter / vol / volume / выпуск + number (1..99)
-  const kwMatch = value.match(/(?:^|[^\p{L}\p{N}])(?:часть|part|глава|chapter|vol(?:ume)?|выпуск)\s*(?:№|#)?\s*(\d{1,2})\b/iu);
+  // 0. Canonical movie franchises with specific subtitles (Harry Potter, LOTR, Star Wars, Pirates, etc.)
+  for (const franchise of CANONICAL_FRANCHISES) {
+    if (franchise.franchiseKeywords.test(value)) {
+      for (const item of franchise.parts) {
+        if (item.pattern.test(value)) {
+          return item.part;
+        }
+      }
+    }
+  }
+
+  // 1. Explicit keywords: часть / part / фильм / film / эпизод / episode / глава / chapter / vol / volume / выпуск + number
+  const kwMatch = value.match(/(?:^|[^\p{L}\p{N}])(?:часть|part|фильм|film|эпизод|episode|глава|chapter|vol(?:ume)?|выпуск)\s*(?:№|#)?\s*(\d{1,2})\b/iu);
   if (kwMatch) return Number(kwMatch[1]);
 
-  // 2. Keyword + Roman numerals: часть II, part IV, chapter 3
-  const romanKwMatch = value.match(/(?:^|[^\p{L}\p{N}])(?:часть|part|глава|chapter)\s*(?:№|#)?\s*(xx|xix|xviii|xvii|xvi|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)\b/iu);
+  // 1b. Ordinal prefixes: "3-й фильм", "4-я часть", "2-й эпизод", "3-я глава"
+  const ordinalMatch = value.match(/\b(\d{1,2})(?:-?й|-?я|-?е|-?ое)\s+(?:часть|фильм|эпизод|глава)\b/iu);
+  if (ordinalMatch) return Number(ordinalMatch[1]);
+
+  // 2. Keyword + Roman numerals: часть II, part IV, фильм III, эпизод VI
+  const romanKwMatch = value.match(/(?:^|[^\p{L}\p{N}])(?:часть|part|фильм|film|эпизод|episode|глава|chapter)\s*(?:№|#)?\s*(xx|xix|xviii|xvii|xvi|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)\b/iu);
   if (romanKwMatch) {
     const val = ROMAN_MAP[romanKwMatch[1].toLowerCase()];
     if (val !== undefined) return val;
@@ -416,6 +574,7 @@ export function extractPart(value: string): number | undefined {
   // 4. Number attached to main title before subtitle / separator / year:
   // e.g. "Кошмар на улице Вязов 3: Воины сна"
   // "A Nightmare on Elm Street 3: Dream Warriors"
+  // "Гарри Поттер 3"
   // "Терминатор 2: Судный день"
   // "Один дома 2 (1992)"
   // "Матрица 4: Воскрешение / The Matrix Resurrections (2021)"

@@ -1221,7 +1221,13 @@ export default function App() {
                 onSelect={(season) => updateFilter('seasons', season ? [season] : [])}
               />
             )}
-            {facets.parts.length > 0 && <FilterGroup title="Часть" values={facets.parts} labels={Object.fromEntries(facets.parts.map((part) => [part, `Часть ${part}`]))} active={filters.parts} onToggle={(value) => updateFilter('parts', toggle(filters.parts, value))} />}
+            {facets.parts.length > 0 && (
+              <PartDropdown
+                parts={facets.parts}
+                activePart={filters.parts?.[0]}
+                onSelect={(part) => updateFilter('parts', part !== undefined ? [part] : [])}
+              />
+            )}
           </div>
           <button
             type="button"
@@ -1311,7 +1317,7 @@ export default function App() {
         </section>
       </div>
     )}
-    {(searched || results.length > 0) && (
+    {results.length > 0 && visible.length > 0 && (
       <div className="results-viewport" ref={resultsViewportRef}>
         {viewMode === 'grid' ? (
           <ResultsGrid
@@ -1384,9 +1390,20 @@ export default function App() {
     )}
     {searched && !searching && results.length === 0 && (
       <EmptyState
-        icon="◌"
-        title="Раздачи не найдены"
-        description="Источники могли быть недоступны или не содержать русскоязычных метаданных. Проверьте их в настройках."
+        icon={
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="2" y="2" width="20" height="20" rx="3" ry="3" />
+            <line x1="7" y1="2" x2="7" y2="22" />
+            <line x1="17" y1="2" x2="17" y2="22" />
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <line x1="2" y1="7" x2="7" y2="7" />
+            <line x1="2" y1="17" x2="7" y2="17" />
+            <line x1="17" y1="17" x2="22" y2="17" />
+            <line x1="17" y1="7" x2="22" y2="7" />
+          </svg>
+        }
+        title={query ? `По запросу «${query}» ничего не найдено` : 'Раздачи не найдены'}
+        description="Возможно, фильм ещё не вышел в прокат или на цифровых носителях, либо в названии допущена ошибка. Попробуйте уточнить формулировку или проверьте каталоги позже."
         suggestedQuery={didYouMean}
         onApplySuggestion={(corrected) => {
           setQuery(corrected);
@@ -1632,6 +1649,82 @@ function SeasonDropdown({
               }}
             >
               Сезон {s}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PartDropdown({
+  parts,
+  activePart,
+  onSelect
+}: {
+  parts: number[];
+  activePart?: number;
+  onSelect(part?: number): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div className="year-dropdown-wrap" ref={containerRef}>
+      <span className="filter-label">Часть</span>
+      <button
+        type="button"
+        className={`chip dropdown-trigger ${activePart ? 'active' : ''}`}
+        onClick={() => setOpen((prev) => !prev)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title="Выбрать часть из выпадающего списка"
+      >
+        <span>{activePart ? `Часть ${activePart}` : 'Все'}</span>
+        <span className="dropdown-arrow">{open ? '▲' : '▼'}</span>
+      </button>
+
+      {open && (
+        <div className="year-dropdown-menu" role="listbox">
+          <button
+            type="button"
+            className={`year-dropdown-item ${!activePart ? 'selected' : ''}`}
+            onClick={() => {
+              onSelect(undefined);
+              setOpen(false);
+            }}
+          >
+            Все части
+          </button>
+          {parts.map((p) => (
+            <button
+              key={p}
+              type="button"
+              className={`year-dropdown-item ${activePart === p ? 'selected' : ''}`}
+              onClick={() => {
+                onSelect(activePart === p ? undefined : p);
+                setOpen(false);
+              }}
+            >
+              Часть {p}
             </button>
           ))}
         </div>
@@ -3059,7 +3152,6 @@ function SettingsDialog({
 
                 <div>
                   <button
-                    className="primary"
                     type="button"
                     onClick={() => void handleTestGateways()}
                     disabled={testingGateways}
@@ -3071,7 +3163,14 @@ function SettingsDialog({
                       justifyContent: 'center',
                       alignItems: 'center',
                       textAlign: 'center',
-                      whiteSpace: 'nowrap'
+                      whiteSpace: 'nowrap',
+                      background: '#dc2626',
+                      color: '#ffffff',
+                      border: '1px solid #ef4444',
+                      borderRadius: '8px',
+                      cursor: testingGateways ? 'not-allowed' : 'pointer',
+                      opacity: testingGateways ? 0.7 : 1,
+                      fontWeight: 600
                     }}
                   >
                     {testingGateways ? 'Проверяем…' : 'Проверить шлюзы'}
@@ -3084,8 +3183,8 @@ function SettingsDialog({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 14px', background: '#0b0f17', border: '1px solid #1e293b', borderRadius: '8px' }}>
                   <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px', fontWeight: 600 }}>
                     {posterSourcesResults
-                      ? `Источники постеров (напрямую без шлюзов, фильм «${posterSourcesResults.film}»):`
-                      : 'Источники постеров (напрямую без шлюзов):'}
+                      ? `Источники постеров (фильм «${posterSourcesResults.film}»):`
+                      : 'Источники постеров:'}
                   </div>
                   {posterSourcesResults ? (
                     posterSourcesResults.sources.map((src) => (
@@ -3107,7 +3206,7 @@ function SettingsDialog({
                         <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
-                        <span style={{ color: '#cbd5e1' }}>• Кинопоиск (Yandex CDN):</span>
+                        <span style={{ color: '#cbd5e1' }}>• Кинопоиск:</span>
                         <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
                       </div>
                     </>
@@ -3116,7 +3215,6 @@ function SettingsDialog({
 
                 <div>
                   <button
-                    className="secondary"
                     type="button"
                     onClick={() => void handleTestPosterSources()}
                     disabled={testingPosterSources}
@@ -3128,9 +3226,16 @@ function SettingsDialog({
                       justifyContent: 'center',
                       alignItems: 'center',
                       textAlign: 'center',
-                      whiteSpace: 'nowrap'
+                      whiteSpace: 'nowrap',
+                      background: '#dc2626',
+                      color: '#ffffff',
+                      border: '1px solid #ef4444',
+                      borderRadius: '8px',
+                      cursor: testingPosterSources ? 'not-allowed' : 'pointer',
+                      opacity: testingPosterSources ? 0.7 : 1,
+                      fontWeight: 600
                     }}
-                    title="Проверить прямую загрузку постеров (TorrentKino, Film.ru, Кинопоиск)"
+                    title="Проверить загрузку постеров (TorrentKino, Film.ru, Кинопоиск)"
                   >
                     {testingPosterSources ? 'Проверяем…' : 'Проверить постеры'}
                   </button>

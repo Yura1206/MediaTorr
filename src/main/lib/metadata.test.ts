@@ -67,6 +67,15 @@ describe('метаданные релизов', () => {
     expect(extractPart('Джон Уик 4 / John Wick: Chapter 4')).toBe(4);
     expect(extractPart('Кошмар на улице Вязов / A Nightmare on Elm Street (1984) HDRip-AVC')).toBeUndefined();
     expect(extractPart('Викинги [3 сезон] (2015)')).toBeUndefined();
+    // Harry Potter 1-8 canonical franchise parts
+    expect(extractPart('Гарри Поттер и философский камень / Harry Potter and the Sorcerer\'s Stone (2001) BDRip')).toBe(1);
+    expect(extractPart('Гарри Поттер и Тайная комната / Harry Potter and the Chamber of Secrets (2002) BDRip')).toBe(2);
+    expect(extractPart('Гарри Поттер и узник Азкабана / Harry Potter and the Prisoner of Azkaban (2004) BDRip')).toBe(3);
+    expect(extractPart('Гарри Поттер и Кубок огня / Harry Potter and the Goblet of Fire (2005) BDRip')).toBe(4);
+    expect(extractPart('Гарри Поттер и Орден Феникса / Harry Potter and the Order of the Phoenix (2007) BDRip')).toBe(5);
+    expect(extractPart('Гарри Поттер и Принц-полукровка / Harry Potter and the Half-Blood Prince (2009) BDRip')).toBe(6);
+    expect(extractPart('Гарри Поттер и Дары Смерти: Часть 1 / Harry Potter and the Deathly Hallows: Part 1 (2010) BDRip')).toBe(7);
+    expect(extractPart('Гарри Поттер и Дары Смерти: Часть 2 / Harry Potter and the Deathly Hallows: Part 2 (2011) BDRip')).toBe(8);
     expect(extractStudios('LostFilm, русская озвучка')).toContain('LostFilm');
     expect(extractStudios('Релиз: Кубик в кубе')).toContain('Кубик в кубе');
     expect(extractStudios('Перевод: Cinema Tone Production')).toContain('Cinema Tone Production');

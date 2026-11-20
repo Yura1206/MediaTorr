@@ -981,7 +981,7 @@ export class PosterService {
         if (!res.ok && res.status !== 304) throw new Error(`HTTP ${res.status}`);
         return {
           id: 'kinopoisk',
-          name: 'Кинопоиск (Yandex CDN)',
+          name: 'Кинопоиск',
           status: 'ok',
           message: 'Доступен (постер получен напрямую)',
           posterUrl,
@@ -990,7 +990,7 @@ export class PosterService {
       } catch (err: any) {
         return {
           id: 'kinopoisk',
-          name: 'Кинопоиск (Yandex CDN)',
+          name: 'Кинопоиск',
           status: 'error',
           message: err?.message || 'Ошибка соединения',
           durationMs: Date.now() - start
