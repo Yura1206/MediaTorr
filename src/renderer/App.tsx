@@ -507,33 +507,24 @@ export default function App() {
     ).sort((a, b) => b - a);
   }, [relevantResultsForYears]);
 
-  const relevantResultsForParts = useMemo(() => {
-    const activeYears = filters.years;
-    const activeContentTypes = filters.contentTypes;
-    return results.filter((item) => {
+  const partsList = useMemo(() => {
+    const movieResults = results.filter((item) => {
       if (item.contentType !== 'movie') return false;
-      if (activeContentTypes && activeContentTypes.length > 0) {
-        if (!activeContentTypes.includes('movie')) return false;
-      }
-      if (activeYears && activeYears.length > 0) {
-        const itemYears = item.years && item.years.length > 0 ? item.years : (item.year ? [item.year] : []);
-        if (!itemYears.some((y) => activeYears.includes(y))) return false;
+      if (filters.contentTypes && filters.contentTypes.length > 0) {
+        if (!filters.contentTypes.includes('movie')) return false;
       }
       if (filters.providers?.length && !filters.providers.includes(item.providerId)) return false;
       if (filters.resolutions.length && !filters.resolutions.includes(item.resolution)) return false;
       return true;
     });
-  }, [results, filters.contentTypes, filters.years, filters.providers, filters.resolutions]);
-
-  const partsList = useMemo(() => {
-    const rawParts = uniqueNumbers(relevantResultsForParts.map((item) => item.part));
+    const rawParts = uniqueNumbers(movieResults.map((item) => item.part));
     const hasSequels = rawParts.some((p) => p >= 2);
-    const hasUnspecifiedMovies = relevantResultsForParts.some((item) => item.part === undefined);
+    const hasUnspecifiedMovies = movieResults.some((item) => item.part === undefined);
     const parts = (hasSequels && hasUnspecifiedMovies && !rawParts.includes(1))
       ? [1, ...rawParts].sort((a, b) => a - b)
       : rawParts.sort((a, b) => a - b);
     return parts;
-  }, [relevantResultsForParts]);
+  }, [results, filters.contentTypes, filters.providers, filters.resolutions]);
 
   useEffect(() => {
     if (!hasSeriesInActiveView && (filters.seasons?.length ?? 0) > 0) {
@@ -541,27 +532,16 @@ export default function App() {
     }
   }, [hasSeriesInActiveView, filters.seasons]);
 
-  // Связка фильтров год и часть: при выборе конкретной части активируем соответствующий год
+  // Если выбранный ранее год не входит в список доступных для этой части, сбрасываем год в "Все"
   useEffect(() => {
-    if (filters.parts?.length && yearsList.length > 0) {
-      if (!filters.years?.length || !yearsList.includes(filters.years[0])) {
-        updateFilter('years', [yearsList[0]]);
+    if (filters.years?.length && yearsList.length > 0) {
+      if (!filters.years.some((y) => yearsList.includes(y))) {
+        updateFilter('years', []);
       }
-    } else if (filters.parts?.length && yearsList.length === 0 && (filters.years?.length ?? 0) > 0) {
+    } else if (filters.years?.length && yearsList.length === 0) {
       updateFilter('years', []);
     }
-  }, [filters.parts, yearsList, filters.years]);
-
-  // Связка фильтров год и часть: при выборе конкретного года активируем соответствующую часть, если она есть
-  useEffect(() => {
-    if (filters.years?.length && partsList.length > 0) {
-      if (!filters.parts?.length || !partsList.includes(filters.parts[0])) {
-        updateFilter('parts', [partsList[0]]);
-      }
-    } else if (filters.years?.length && partsList.length === 0 && (filters.parts?.length ?? 0) > 0) {
-      updateFilter('parts', []);
-    }
-  }, [filters.years, partsList, filters.parts]);
+  }, [yearsList, filters.years]);
 
   const facets = useMemo(() => {
     return {
@@ -1261,7 +1241,12 @@ export default function App() {
               <YearDropdown
                 years={facets.years}
                 activeYear={filters.years?.[0]}
-                onSelect={(year) => updateFilter('years', year ? [year] : [])}
+                onSelect={(year) => {
+                  updateFilter('years', year ? [year] : []);
+                  if (year) {
+                    updateFilter('parts', []);
+                  }
+                }}
               />
             )}
             {facets.seasons.length > 0 && (
@@ -1271,7 +1256,7 @@ export default function App() {
                 onSelect={(season) => updateFilter('seasons', season ? [season] : [])}
               />
             )}
-            {facets.parts.length > 0 && (
+            {facets.parts.length > 0 && (!filters.years || filters.years.length === 0) && (
               <PartDropdown
                 parts={facets.parts}
                 activePart={filters.parts?.[0]}
