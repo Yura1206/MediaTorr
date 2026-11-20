@@ -8,8 +8,8 @@ button:disabled { cursor: not-allowed; opacity: .42; }
 .topbar { display: grid; grid-template-columns: auto minmax(500px, 1fr) auto; gap: 24px; align-items: center; }
 .brand { display: inline-flex; align-items: center; gap: 0; padding: 0; margin: 0; font-size: 25px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; color: #ffffff; }
 .search-section-wrap { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 1800px; margin: 0 auto; }
-.tv-voice-btn { display: grid; place-items: center; background: #dc2626; color: #ffffff; border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 12px; width: 48px; height: 48px; padding: 0; cursor: pointer; flex-shrink: 0; box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35); transition: all .15s ease; box-sizing: border-box; }
-.tv-voice-btn svg { display: block; margin: auto; }
+.tv-voice-btn { display: flex; align-items: center; justify-content: center; background: #dc2626; color: #ffffff; border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 12px; width: 48px; height: 48px; padding: 0; margin: 0; cursor: pointer; flex-shrink: 0; box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35); transition: all .15s ease; box-sizing: border-box; }
+.tv-voice-btn svg { display: block; width: 26px; height: 26px; margin: 0; transform: translateX(-0.5px); }
 .tv-voice-btn:hover { background: #ef4444; transform: scale(1.05); box-shadow: 0 6px 20px rgba(239, 68, 68, 0.55); border-color: #f87171; }
 .tv-voice-btn.recording { background: #b91c1c; animation: pulseRecording 1.2s infinite ease-in-out; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.4), 0 0 24px rgba(239, 68, 68, 0.7); }
 .tv-voice-btn.transcribing { background: #2563eb; animation: spin 1s linear infinite; }

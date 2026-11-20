@@ -124,13 +124,13 @@ export class SearchEngine {
               if (!titlesToResolve.has(key)) {
                 titlesToResolve.set(key, { title: item.title, year: item.year, contentType: item.contentType });
               }
-              // Ограничиваем не более 8 уникальных названий для мгновенного резолва
-              if (titlesToResolve.size >= 8) break;
+              // Охватываем все видимые карточки первого экрана (16 карточек в 2 ряда) с запасом
+              if (titlesToResolve.size >= 24) break;
             }
           }
 
           // Добавляем поисковый запрос (например, "Властелин колец" или "Гарри Поттер"), если еще не включен
-          if (request.query.trim() && titlesToResolve.size < 8) {
+          if (request.query.trim() && titlesToResolve.size < 24) {
             const queryKey = request.query.toLowerCase().trim();
             if (!Array.from(titlesToResolve.keys()).some((k) => k.startsWith(queryKey))) {
               titlesToResolve.set(queryKey, {
@@ -146,10 +146,11 @@ export class SearchEngine {
               try {
                 const poster = await this.posterResolver!(info.title, info.year, undefined, info.contentType);
                 if (poster) {
+                  const normInfo = normaliseText(info.title);
                   for (const item of deduped) {
                     if (!item.poster) {
                       const itemKey = `${item.title.toLowerCase().trim()}:${item.year ?? ''}:${item.contentType ?? ''}`;
-                      if (itemKey === key || item.title.toLowerCase().trim() === info.title.toLowerCase().trim()) {
+                      if (itemKey === key || normaliseText(item.title) === normInfo || item.title.toLowerCase().trim() === info.title.toLowerCase().trim()) {
                         item.poster = poster;
                       }
                     }

@@ -181,44 +181,52 @@ function registerIpc(): void {
     };
 
     if (wUrl) {
+      const startW = Date.now();
       try {
         const res = await fetch(`${wUrl}/health`, { signal: AbortSignal.timeout(5000) });
         result.worker = {
           ok: res.ok,
           status: res.status,
+          durationMs: Date.now() - startW,
           error: res.ok ? undefined : `HTTP ${res.status}`
         };
       } catch (err: any) {
         result.worker = {
           ok: false,
+          durationMs: Date.now() - startW,
           error: err.message || 'Не удалось подключиться'
         };
       }
     }
 
     if (bUrl) {
+      const startB = Date.now();
       try {
         const pingUrl = bUrl.includes('?') ? `${bUrl}&ping=1` : `${bUrl}?ping=1`;
         const res = await fetch(pingUrl, { signal: AbortSignal.timeout(5000) });
         const text = await res.text();
+        const durationMs = Date.now() - startB;
         if (res.ok) {
-          result.backup = { ok: true, status: res.status };
+          result.backup = { ok: true, status: res.status, durationMs };
         } else if (res.status === 404 && text.includes('Requested function was not found')) {
           result.backup = {
             ok: false,
             status: 404,
+            durationMs,
             error: 'Функция не найдена в Supabase (требуется deploy)'
           };
         } else {
           result.backup = {
             ok: false,
             status: res.status,
+            durationMs,
             error: `HTTP ${res.status}`
           };
         }
       } catch (err: any) {
         result.backup = {
           ok: false,
+          durationMs: Date.now() - startB,
           error: err.message || 'Не удалось подключиться'
         };
       }

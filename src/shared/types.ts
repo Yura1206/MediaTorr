@@ -78,8 +78,8 @@ export interface DetectedApp {
 }
 
 export interface GatewayTestResult {
-  worker: { ok: boolean; status?: number; error?: string };
-  backup: { ok: boolean; status?: number; error?: string };
+  worker: { ok: boolean; status?: number; error?: string; durationMs?: number };
+  backup: { ok: boolean; status?: number; error?: string; durationMs?: number };
 }
 
 export interface FilmRatings {

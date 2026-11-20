@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppSettings, ContentType, DetectedApp, DynamicRange, FilmRatings, FilterState, PosterSourcesTestResult, ProviderState, Resolution, SortState, TorrentResult } from '../shared/types';
+import type { AppSettings, ContentType, DetectedApp, DynamicRange, FilmRatings, FilterState, GatewayTestResult, PosterSourcesTestResult, ProviderState, Resolution, SortState, TorrentResult } from '../shared/types';
 import { emptyFilters, filterResults, sortResults } from '../main/lib/filter-engine';
 
 const resolutionLabels: Record<Resolution, string> = {
@@ -480,9 +480,15 @@ export default function App() {
   const relevantResultsForYears = useMemo(() => {
     const activeSeasons = filters.seasons;
     const activeContentTypes = filters.contentTypes;
+    const activeParts = filters.parts;
     return results.filter((item) => {
       if (activeContentTypes && activeContentTypes.length > 0) {
         if (!activeContentTypes.includes(item.contentType as any)) return false;
+      }
+      if (activeParts && activeParts.length > 0) {
+        const p = activeParts[0];
+        const partMatches = (item.part !== undefined && item.part === p) || (p === 1 && item.part === undefined && item.contentType === 'movie');
+        if (!partMatches) return false;
       }
       if (activeSeasons && activeSeasons.length > 0) {
         const itemSeasons = item.seasons && item.seasons.length > 0 ? item.seasons : (item.season ? [item.season] : []);
@@ -492,7 +498,7 @@ export default function App() {
       if (filters.resolutions.length && !filters.resolutions.includes(item.resolution)) return false;
       return true;
     });
-  }, [results, filters.contentTypes, filters.seasons, filters.providers, filters.resolutions]);
+  }, [results, filters.contentTypes, filters.parts, filters.seasons, filters.providers, filters.resolutions]);
 
   const yearsList = useMemo(() => {
     return uniqueNumbers(
@@ -501,37 +507,69 @@ export default function App() {
     ).sort((a, b) => b - a);
   }, [relevantResultsForYears]);
 
+  const relevantResultsForParts = useMemo(() => {
+    const activeYears = filters.years;
+    const activeContentTypes = filters.contentTypes;
+    return results.filter((item) => {
+      if (item.contentType !== 'movie') return false;
+      if (activeContentTypes && activeContentTypes.length > 0) {
+        if (!activeContentTypes.includes('movie')) return false;
+      }
+      if (activeYears && activeYears.length > 0) {
+        const itemYears = item.years && item.years.length > 0 ? item.years : (item.year ? [item.year] : []);
+        if (!itemYears.some((y) => activeYears.includes(y))) return false;
+      }
+      if (filters.providers?.length && !filters.providers.includes(item.providerId)) return false;
+      if (filters.resolutions.length && !filters.resolutions.includes(item.resolution)) return false;
+      return true;
+    });
+  }, [results, filters.contentTypes, filters.years, filters.providers, filters.resolutions]);
+
+  const partsList = useMemo(() => {
+    const rawParts = uniqueNumbers(relevantResultsForParts.map((item) => item.part));
+    const hasSequels = rawParts.some((p) => p >= 2);
+    const hasUnspecifiedMovies = relevantResultsForParts.some((item) => item.part === undefined);
+    const parts = (hasSequels && hasUnspecifiedMovies && !rawParts.includes(1))
+      ? [1, ...rawParts].sort((a, b) => a - b)
+      : rawParts.sort((a, b) => a - b);
+    return parts;
+  }, [relevantResultsForParts]);
+
   useEffect(() => {
     if (!hasSeriesInActiveView && (filters.seasons?.length ?? 0) > 0) {
       updateFilter('seasons', []);
     }
   }, [hasSeriesInActiveView, filters.seasons]);
 
+  // Связка фильтров год и часть: при выборе конкретной части активируем соответствующий год
   useEffect(() => {
-    if (filters.years?.length && yearsList.length > 0) {
-      if (!filters.years.some((y) => yearsList.includes(y))) {
-        updateFilter('years', []);
+    if (filters.parts?.length && yearsList.length > 0) {
+      if (!filters.years?.length || !yearsList.includes(filters.years[0])) {
+        updateFilter('years', [yearsList[0]]);
       }
-    } else if (filters.years?.length && yearsList.length === 0) {
+    } else if (filters.parts?.length && yearsList.length === 0 && (filters.years?.length ?? 0) > 0) {
       updateFilter('years', []);
     }
-  }, [yearsList, filters.years]);
+  }, [filters.parts, yearsList, filters.years]);
+
+  // Связка фильтров год и часть: при выборе конкретного года активируем соответствующую часть, если она есть
+  useEffect(() => {
+    if (filters.years?.length && partsList.length > 0) {
+      if (!filters.parts?.length || !partsList.includes(filters.parts[0])) {
+        updateFilter('parts', [partsList[0]]);
+      }
+    } else if (filters.years?.length && partsList.length === 0 && (filters.parts?.length ?? 0) > 0) {
+      updateFilter('parts', []);
+    }
+  }, [filters.years, partsList, filters.parts]);
 
   const facets = useMemo(() => {
-    const movieResults = results.filter((item) => item.contentType === 'movie');
-    const rawParts = uniqueNumbers(movieResults.map((item) => item.part));
-    const hasSequels = rawParts.some((p) => p >= 2);
-    const hasUnspecifiedMovies = movieResults.some((item) => item.part === undefined);
-    const parts = (hasSequels && hasUnspecifiedMovies && !rawParts.includes(1))
-      ? [1, ...rawParts].sort((a, b) => a - b)
-      : rawParts;
-
     return {
       seasons: seasonsList,
-      parts,
+      parts: partsList,
       years: yearsList
     };
-  }, [seasonsList, results, yearsList]);
+  }, [seasonsList, partsList, yearsList]);
 
   const availableProviders = useMemo(() => {
     const map = new Map<string, string>();
@@ -568,6 +606,13 @@ export default function App() {
       const response = await window.torrentApi.search({ requestId: id, query: clean, exact, contentType, page: 0 });
       if (requestId.current !== id || response.cancelled) return;
       const validResults = response.results.filter((item) => (item.seeds ?? 0) >= 1);
+      for (const item of validResults) {
+        if (item.poster) {
+          const pKey = getPosterCacheKey(item.title, item.year, item.contentType);
+          globalPosterCache.set(pKey, item.poster);
+          globalPosterCache.set(item.title.toLowerCase(), item.poster);
+        }
+      }
       setResults(validResults);
       setStates(response.providerStates);
       if (response.providerStates?.length) {
@@ -1004,7 +1049,7 @@ export default function App() {
           aria-label={isRecording ? 'Остановить запись' : 'Голосовой поиск'}
           disabled={isTranscribing}
         >
-          <svg viewBox="0 0 24 24" width="27" height="27" fill="currentColor">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor">
             <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z" />
             <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z" />
           </svg>
@@ -1975,16 +2020,26 @@ function GridCard({
   onPlayInPlayer(): void;
 }) {
   const cacheKey = getPosterCacheKey(item.title, item.year, item.contentType);
-  const initialPoster = item.poster || globalPosterCache.get(cacheKey) || globalPosterCache.get(item.title.toLowerCase()) || null;
-  const [posterUrl, setPosterUrl] = useState<string | null>(initialPoster);
-  const [imgLoaded, setImgLoaded] = useState(Boolean(initialPoster));
+  const effectivePoster = item.poster || globalPosterCache.get(cacheKey) || globalPosterCache.get(item.title.toLowerCase()) || null;
+  const [posterUrl, setPosterUrl] = useState<string | null>(effectivePoster);
+  const [imgLoaded, setImgLoaded] = useState(Boolean(effectivePoster));
+
+  useEffect(() => {
+    if (item.poster) {
+      setPosterUrl(item.poster);
+      setImgLoaded(true);
+      globalPosterCache.set(cacheKey, item.poster);
+      globalPosterCache.set(item.title.toLowerCase(), item.poster);
+    }
+  }, [item.poster, cacheKey]);
 
   useEffect(() => {
     let active = true;
-    if (posterUrl) {
+    const current = item.poster || posterUrl;
+    if (current) {
       if (!globalPosterCache.has(cacheKey)) {
-        globalPosterCache.set(cacheKey, posterUrl);
-        globalPosterCache.set(item.title.toLowerCase(), posterUrl);
+        globalPosterCache.set(cacheKey, current);
+        globalPosterCache.set(item.title.toLowerCase(), current);
       }
       return;
     }
@@ -2003,7 +2058,7 @@ function GridCard({
     return () => {
       active = false;
     };
-  }, [item.title, item.year, item.pageUrl, item.contentType, posterUrl, cacheKey]);
+  }, [item.title, item.year, item.pageUrl, item.contentType, posterUrl, item.poster, cacheKey]);
 
   return (
     <div
@@ -2021,9 +2076,9 @@ function GridCard({
       title={`Открыть карточку «${item.title}»`}
     >
       <div className="card-poster-wrap">
-        {posterUrl ? (
+        {(effectivePoster || posterUrl) ? (
           <img
-            src={posterUrl}
+            src={(effectivePoster || posterUrl)!}
             alt={item.title}
             className={`card-poster-img ${imgLoaded ? 'loaded' : ''}`}
             onLoad={() => setImgLoaded(true)}
@@ -2117,17 +2172,26 @@ function TorrentDetailModal({
 }) {
   const cacheKey = getRatingCacheKey(item.title, item.year, item.contentType);
   const posterCacheKey = getPosterCacheKey(item.title, item.year, item.contentType);
-  const initialPoster = item.poster || globalPosterCache.get(posterCacheKey) || globalPosterCache.get(item.title.toLowerCase()) || null;
-  const [posterUrl, setPosterUrl] = useState<string | null>(initialPoster);
+  const effectivePoster = item.poster || globalPosterCache.get(posterCacheKey) || globalPosterCache.get(item.title.toLowerCase()) || null;
+  const [posterUrl, setPosterUrl] = useState<string | null>(effectivePoster);
   const [ratings, setRatings] = useState<FilmRatings | null>(() => globalRatingsCache.get(cacheKey) ?? null);
   const [ratingsLoading, setRatingsLoading] = useState(() => !globalRatingsCache.has(cacheKey));
 
   useEffect(() => {
+    if (item.poster) {
+      setPosterUrl(item.poster);
+      globalPosterCache.set(posterCacheKey, item.poster);
+      globalPosterCache.set(item.title.toLowerCase(), item.poster);
+    }
+  }, [item.poster, posterCacheKey]);
+
+  useEffect(() => {
     let active = true;
-    if (posterUrl) {
+    const current = item.poster || posterUrl;
+    if (current) {
       if (!globalPosterCache.has(posterCacheKey)) {
-        globalPosterCache.set(posterCacheKey, posterUrl);
-        globalPosterCache.set(item.title.toLowerCase(), posterUrl);
+        globalPosterCache.set(posterCacheKey, current);
+        globalPosterCache.set(item.title.toLowerCase(), current);
       }
       return;
     }
@@ -2144,7 +2208,7 @@ function TorrentDetailModal({
       }
     });
     return () => { active = false; };
-  }, [item.title, item.year, item.pageUrl, item.contentType, posterUrl, posterCacheKey]);
+  }, [item.title, item.year, item.pageUrl, item.contentType, posterUrl, item.poster, posterCacheKey]);
 
   useEffect(() => {
     let active = true;
@@ -2204,11 +2268,11 @@ function TorrentDetailModal({
         aria-modal="true"
         aria-label={item.title}
       >
-        {posterUrl && (
+        {(effectivePoster || posterUrl) && (
           <>
             <div
               className="tv-media-backdrop-bg"
-              style={{ backgroundImage: `url(${posterUrl})` }}
+              style={{ backgroundImage: `url(${effectivePoster || posterUrl})` }}
             />
             <div className="tv-media-backdrop-gradient" />
           </>
@@ -2216,9 +2280,9 @@ function TorrentDetailModal({
         <button type="button" className="tv-modal-close" onClick={onClose} aria-label="Закрыть">×</button>
 
         <div className="tv-detail-left">
-          {posterUrl ? (
+          {(effectivePoster || posterUrl) ? (
             <img
-              src={posterUrl}
+              src={(effectivePoster || posterUrl)!}
               alt={item.title}
               className="tv-detail-poster"
               onError={() => setPosterUrl(null)}
@@ -2922,10 +2986,7 @@ function SettingsDialog({
 }) {
   const [draft, setDraft] = useState(settings);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [gatewayTestResults, setGatewayTestResults] = useState<{
-    worker?: { ok: boolean; status?: number; error?: string };
-    backup?: { ok: boolean; status?: number; error?: string };
-  } | null>(null);
+  const [gatewayTestResults, setGatewayTestResults] = useState<GatewayTestResult | null>(null);
   const [testingGateways, setTestingGateways] = useState(false);
   const [posterSourcesResults, setPosterSourcesResults] = useState<PosterSourcesTestResult | null>(null);
   const [testingPosterSources, setTestingPosterSources] = useState(false);
@@ -3136,21 +3197,25 @@ function SettingsDialog({
                   <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px', fontWeight: 600 }}>
                     Шлюзы трекеров:
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', alignItems: 'center', fontSize: '13px' }}>
-                    <span style={{ color: '#cbd5e1' }}>🥇 Основной шлюз (Cloudflare):</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', fontSize: '13px' }}>
+                    <span style={{ color: '#cbd5e1' }}>• Основной:</span>
                     {gatewayTestResults?.worker ? (
                       <span style={{ fontWeight: 650, color: gatewayTestResults.worker.ok ? '#22c55e' : '#ef4444' }}>
-                        {gatewayTestResults.worker.ok ? '✓ Доступен' : `✗ ${gatewayTestResults.worker.error || 'Недоступен'}`}
+                        {gatewayTestResults.worker.ok
+                          ? `✓ Доступен${gatewayTestResults.worker.durationMs !== undefined ? ` (${gatewayTestResults.worker.durationMs} мс)` : ''}`
+                          : `✗ ${gatewayTestResults.worker.error || 'Недоступен'}`}
                       </span>
                     ) : (
                       <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
                     )}
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', alignItems: 'center', fontSize: '13px' }}>
-                    <span style={{ color: '#cbd5e1' }}>🥈 Резервный шлюз (Supabase):</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', alignItems: 'center', fontSize: '13px' }}>
+                    <span style={{ color: '#cbd5e1' }}>• Резервный:</span>
                     {gatewayTestResults?.backup ? (
                       <span style={{ fontWeight: 650, color: gatewayTestResults.backup.ok ? '#22c55e' : '#ef4444' }}>
-                        {gatewayTestResults.backup.ok ? '✓ Доступен' : `✗ ${gatewayTestResults.backup.error || 'Недоступен'}`}
+                        {gatewayTestResults.backup.ok
+                          ? `✓ Доступен${gatewayTestResults.backup.durationMs !== undefined ? ` (${gatewayTestResults.backup.durationMs} мс)` : ''}`
+                          : `✗ ${gatewayTestResults.backup.error || 'Недоступен'}`}
                       </span>
                     ) : (
                       <span style={{ color: '#64748b', fontStyle: 'italic' }}>Не проверено</span>
@@ -3190,9 +3255,7 @@ function SettingsDialog({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 14px', background: '#0b0f17', border: '1px solid #1e293b', borderRadius: '8px' }}>
                   <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px', fontWeight: 600 }}>
-                    {posterSourcesResults
-                      ? `Источники постеров (фильм «${posterSourcesResults.film}»):`
-                      : 'Источники постеров:'}
+                    Источники постеров:
                   </div>
                   {posterSourcesResults ? (
                     posterSourcesResults.sources.map((src) => (
