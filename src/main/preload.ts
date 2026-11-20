@@ -31,6 +31,8 @@ const api: RendererApi = {
     ipcRenderer.invoke('ratings:resolve', title, year, pageUrl, contentType),
   testGateways: (workerUrl?: string, backupUrl?: string) =>
     ipcRenderer.invoke('gateways:test', workerUrl, backupUrl),
+  testPosterSources: () =>
+    ipcRenderer.invoke('posters:testSources'),
   transcribeAudio: (audioData: number[]) =>
     ipcRenderer.invoke('audio:transcribe', audioData),
   correctQuery: (query: string) =>

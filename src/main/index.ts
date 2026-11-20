@@ -168,6 +168,9 @@ function registerIpc(): void {
   ipcMain.handle('ratings:resolve', async (_event, title: string, year?: number, pageUrl?: string, contentType?: string) =>
     posterService.resolveRatings(title, year, pageUrl, contentType)
   );
+  ipcMain.handle('posters:testSources', async () => {
+    return posterService.testBypassSources();
+  });
   ipcMain.handle('gateways:test', async (_event, workerUrl?: string, backupUrl?: string): Promise<GatewayTestResult> => {
     const wUrl = (workerUrl || storage.settings.cloudflareWorkerUrl || DEFAULT_CLOUDFLARE_WORKER_URL).trim().replace(/\/+$/, '');
     const bUrl = (backupUrl || storage.settings.backupWorkerUrl || DEFAULT_BACKUP_WORKER_URL).trim().replace(/\/+$/, '');

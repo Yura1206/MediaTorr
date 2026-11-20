@@ -1,5 +1,5 @@
 import { APP_USER_AGENT, fetchPage, getGatewayConfig } from '../providers/provider';
-import { FilmRatings } from '../../shared/types';
+import { FilmRatings, PosterSourcesTestResult, PosterSourceTestItem } from '../../shared/types';
 
 const RU_TO_EN_MAP: Record<string, string> = {
   'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'yo', 'ж': 'zh',
@@ -218,6 +218,26 @@ export function isBadgeOrRatingImageUrl(url: string, tagHtml?: string): boolean 
   if (!url || typeof url !== 'string') return true;
   const combined = `${url} ${tagHtml || ''}`.toLowerCase();
 
+  // Rating badges & widgets (desol.one, rating.kinopoisk, imdb widgets, etc.)
+  if (/(?:desol\.one|rating\.kinopoisk\.ru|imdb\.desol|kp\.desol)/i.test(combined)) {
+    return true;
+  }
+  if (/alt=['"](?:imdb|kp|kinopoisk)[_\-]?\d+/i.test(combined)) {
+    return true;
+  }
+
+  // Small image dimensions (width or height <= 160px are badges/logos, never movie posters)
+  if (tagHtml) {
+    const wMatch = tagHtml.match(/width=['"]?(\d+)/i);
+    const hMatch = tagHtml.match(/height=['"]?(\d+)/i);
+    if (wMatch && parseInt(wMatch[1], 10) <= 160 && hMatch && parseInt(hMatch[1], 10) <= 160) {
+      return true;
+    }
+    if (hMatch && parseInt(hMatch[1], 10) <= 100) {
+      return true;
+    }
+  }
+
   // Age ratings & restrictions: 0+, 6+, 12+, 16+, 18+, PG-13, R-rated, NC-17, etc.
   if (/(?:^|[\W_])(?:0|6|12|16|18)\s*(?:\+|plus|let|лет|years)(?:[\W_]|$)/i.test(combined)) {
     return true;
@@ -235,6 +255,7 @@ export function isBadgeOrRatingImageUrl(url: string, tagHtml?: string): boolean 
 export class PosterService {
   private cache = new Map<string, string | null>();
   private titlePosterCache = new Map<string, string | null>();
+  private titlePosterPromises = new Map<string, Promise<string | null>>();
   private catalogCache = new Map<string, string | null>();
   private catalogPromises = new Map<string, Promise<string | null>>();
   private posterPromises = new Map<string, Promise<string | null>>();
@@ -861,10 +882,11 @@ export class PosterService {
       return this.cache.get(cacheKey) ?? null;
     }
 
+    const normKey = cleanTitle ? normalizeTitle(cleanTitle) : '';
+    const titleKey = normKey ? `${normKey}:${year ?? ''}:${contentType ?? ''}` : '';
+
     // Check shared title cache: if another release card with same title & year already extracted/found a poster!
-    if (cleanTitle) {
-      const normKey = normalizeTitle(cleanTitle);
-      const titleKey = `${normKey}:${year ?? ''}:${contentType ?? ''}`;
+    if (titleKey) {
       let cachedTitlePoster = this.titlePosterCache.get(titleKey);
 
       // Only check un-typed cache if contentType is NOT specified
@@ -882,15 +904,140 @@ export class PosterService {
         this.cache.set(cacheKey, cachedTitlePoster);
         return cachedTitlePoster;
       }
+
+      // If another card for the SAME title is already resolving in parallel, wait for it!
+      if (this.titlePosterPromises.has(titleKey)) {
+        const sharedPoster = await this.titlePosterPromises.get(titleKey)!;
+        if (sharedPoster) {
+          this.cache.set(cacheKey, sharedPoster);
+          return sharedPoster;
+        }
+      }
     }
 
     if (this.posterPromises.has(cacheKey)) {
       return this.posterPromises.get(cacheKey)!;
     }
 
-    const promise = this.resolvePosterInternal(cleanTitle, year, pageUrl, contentType, cacheKey, title);
+    const promise = this.resolvePosterInternal(cleanTitle, year, pageUrl, contentType, cacheKey, title, titleKey);
     this.posterPromises.set(cacheKey, promise);
+    if (titleKey && !this.titlePosterPromises.has(titleKey)) {
+      this.titlePosterPromises.set(titleKey, promise);
+    }
     return promise;
+  }
+
+  async testBypassSources(): Promise<PosterSourcesTestResult> {
+    const film = 'Интерстеллар (2014)';
+    const cleanTitle = 'Интерстеллар';
+
+    // 1. TorrentKino
+    const testTk = async (): Promise<PosterSourceTestItem> => {
+      const start = Date.now();
+      try {
+        const res = await fetch(`https://torrentkino.org/api/search?q=${encodeURIComponent(cleanTitle)}`, {
+          headers: { 'User-Agent': APP_USER_AGENT },
+          signal: AbortSignal.timeout(4000)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as { results?: Array<{ posterUrl?: string; slug?: string }> };
+        let poster = data.results?.[0]?.posterUrl;
+        if (!poster && data.results?.[0]?.slug) {
+          poster = `https://torrentkino.org/images/posters/${data.results[0].slug}.webp`;
+        }
+        if (poster && poster.startsWith('/')) {
+          poster = `https://torrentkino.org${poster}`;
+        }
+        if (!poster) throw new Error('Постер не найден в ответе');
+        return {
+          id: 'torrentkino',
+          name: 'TorrentKino',
+          status: 'ok',
+          message: 'Доступен (постер получен напрямую)',
+          posterUrl: poster,
+          durationMs: Date.now() - start
+        };
+      } catch (err: any) {
+        return {
+          id: 'torrentkino',
+          name: 'TorrentKino',
+          status: 'error',
+          message: err?.message || 'Ошибка соединения',
+          durationMs: Date.now() - start
+        };
+      }
+    };
+
+    // 2. Кинопоиск
+    const testKp = async (): Promise<PosterSourceTestItem> => {
+      const start = Date.now();
+      try {
+        const kpId = '258687'; // Интерстеллар
+        const posterUrl = `https://st.kp.yandex.net/images/film_iphone/iphone360_${kpId}.jpg`;
+        const res = await fetch(posterUrl, {
+          method: 'HEAD',
+          signal: AbortSignal.timeout(4000)
+        });
+        if (!res.ok && res.status !== 304) throw new Error(`HTTP ${res.status}`);
+        return {
+          id: 'kinopoisk',
+          name: 'Кинопоиск (Yandex CDN)',
+          status: 'ok',
+          message: 'Доступен (постер получен напрямую)',
+          posterUrl,
+          durationMs: Date.now() - start
+        };
+      } catch (err: any) {
+        return {
+          id: 'kinopoisk',
+          name: 'Кинопоиск (Yandex CDN)',
+          status: 'error',
+          message: err?.message || 'Ошибка соединения',
+          durationMs: Date.now() - start
+        };
+      }
+    };
+
+    // 3. Film.ru
+    const testFilmRu = async (): Promise<PosterSourceTestItem> => {
+      const start = Date.now();
+      try {
+        const res = await fetch(`https://www.film.ru/search/result?text=${encodeURIComponent(cleanTitle)}&type=all`, {
+          headers: { 'User-Agent': APP_USER_AGENT },
+          signal: AbortSignal.timeout(4000)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const html = await res.text();
+        const m = html.match(/<a href="(\/(?:movies|serials)\/[^"]+)"[^>]*>[\s\S]*?<img[^>]+src="([^"]+)"/i);
+        let poster = m ? m[2] : null;
+        if (poster && poster.startsWith('/')) {
+          poster = `https://www.film.ru${poster}`;
+        }
+        if (!poster) throw new Error('Постер не найден в ответе');
+        return {
+          id: 'filmru',
+          name: 'Film.ru',
+          status: 'ok',
+          message: 'Доступен (постер получен напрямую)',
+          posterUrl: poster,
+          durationMs: Date.now() - start
+        };
+      } catch (err: any) {
+        return {
+          id: 'filmru',
+          name: 'Film.ru',
+          status: 'error',
+          message: err?.message || 'Ошибка соединения',
+          durationMs: Date.now() - start
+        };
+      }
+    };
+
+    const sources = await Promise.all([testTk(), testKp(), testFilmRu()]);
+    return {
+      film,
+      sources
+    };
   }
 
   private async resolvePosterInternal(
@@ -899,15 +1046,16 @@ export class PosterService {
     pageUrl: string | undefined,
     contentType: string | undefined,
     cacheKey: string,
-    rawTitle?: string
+    rawTitle?: string,
+    titleKey?: string
   ): Promise<string | null> {
     try {
       const storePoster = (url: string | null) => {
         this.cache.set(cacheKey, url);
         if (url && cleanTitle) {
           const normKey = normalizeTitle(cleanTitle);
-          const titleKey = `${normKey}:${year ?? ''}:${contentType ?? ''}`;
-          this.titlePosterCache.set(titleKey, url);
+          const tKey = `${normKey}:${year ?? ''}:${contentType ?? ''}`;
+          this.titlePosterCache.set(tKey, url);
           if (!contentType) {
             this.titlePosterCache.set(`${normKey}:${year ?? ''}:`, url);
           }
@@ -939,38 +1087,32 @@ export class PosterService {
       const isBypass = Boolean(getGatewayConfig().bypassBlocking);
 
       // Если обход блокировок ВКЛЮЧЕН: строго 3 российских источника НАПРЯМУЮ БЕЗ ШЛЮЗОВ
-      // 1. TorrentKino -> 2. Кинопоиск -> 3. Film.ru
+      // 1. TorrentKino -> 2. Кинопоиск -> 3. Film.ru (опрашиваются параллельно для скорости)
       if (isBypass) {
-        // 1. TorrentKino
-        if (cleanTitle) {
-          const catalogPoster = await this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle);
-          if (catalogPoster) {
-            return storePoster(catalogPoster);
+        const tkPromise = (async () => {
+          if (cleanTitle) {
+            const catalogPoster = await this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle);
+            if (catalogPoster) return catalogPoster;
           }
-        }
+          if (pageUrl && pageUrl.includes('torrentkino.org')) {
+            const slugMatch = pageUrl.match(/\/films\/([^#?\/]+)/);
+            if (slugMatch) return `https://torrentkino.org/images/posters/${slugMatch[1]}.webp`;
+          }
+          return null;
+        })();
 
-        if (pageUrl && pageUrl.includes('torrentkino.org')) {
-          const slugMatch = pageUrl.match(/\/films\/([^#?\/]+)/);
-          if (slugMatch) {
-            const url = `https://torrentkino.org/images/posters/${slugMatch[1]}.webp`;
-            return storePoster(url);
-          }
-        }
+        const kpPromise = cleanTitle
+          ? this.fetchKinopoiskPoster(cleanTitle, year, contentType, pageUrl, rawTitle)
+          : Promise.resolve(null);
 
-        // 2. Кинопоиск (прямой доступ через Yandex CDN st.kp.yandex.net)
-        if (cleanTitle) {
-          const kpPoster = await this.fetchKinopoiskPoster(cleanTitle, year, contentType, pageUrl, rawTitle);
-          if (kpPoster) {
-            return storePoster(kpPoster);
-          }
-        }
+        const filmRuPromise = cleanTitle
+          ? this.fetchFilmRuPoster(cleanTitle, year, contentType, rawTitle)
+          : Promise.resolve(null);
 
-        // 3. Film.ru (прямой поиск и постеры с film.ru)
-        if (cleanTitle) {
-          const filmRuPoster = await this.fetchFilmRuPoster(cleanTitle, year, contentType, rawTitle);
-          if (filmRuPoster) {
-            return storePoster(filmRuPoster);
-          }
+        const [tkPoster, kpPoster, filmRuPoster] = await Promise.all([tkPromise, kpPromise, filmRuPromise]);
+        const catalogPoster = tkPoster || kpPoster || filmRuPoster;
+        if (catalogPoster) {
+          return storePoster(catalogPoster);
         }
 
         // Локальный фоллбэк: извлечение постера со страницы самой раздачи
@@ -985,19 +1127,28 @@ export class PosterService {
           }
         }
 
+        // Если на странице этой раздачи не нашлось, проверяем, не нашла ли соседняя карточка этой же раздачи
+        if (titleKey && this.titlePosterCache.has(titleKey)) {
+          const fallback = this.titlePosterCache.get(titleKey);
+          if (fallback) return storePoster(fallback);
+        }
+
         return storePoster(null);
       }
 
-      // Если обход блокировок ОТКЛЮЧЕН: оставляем стандартную цепочку (TMDB -> IMDb -> Page)
-      // 1. First priority: fast catalog search by title & year & contentType (instant 50-80ms CDN poster)
+      // Если обход блокировок ОТКЛЮЧЕН: параллельный опрос TMDB, IMDb и каталога
       if (cleanTitle) {
-        const catalogPoster = await this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle);
-        if (catalogPoster) {
-          return storePoster(catalogPoster);
+        const [catalogPoster, tmdbPoster, imdbPoster] = await Promise.all([
+          this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle),
+          this.fetchTmdbPoster(cleanTitle, year, contentType, rawTitle),
+          this.fetchImdbPoster(cleanTitle, year, contentType)
+        ]);
+        const found = catalogPoster || tmdbPoster || imdbPoster;
+        if (found) {
+          return storePoster(found);
         }
       }
 
-      // 2. Fast path for TorrentKino if not found in search: direct slug from pageUrl
       if (pageUrl && pageUrl.includes('torrentkino.org')) {
         const slugMatch = pageUrl.match(/\/films\/([^#?\/]+)/);
         if (slugMatch) {
@@ -1006,23 +1157,7 @@ export class PosterService {
         }
       }
 
-      // 3. TMDB API search (rich coverage for TV series, shows, anime, movies with Russian metadata)
-      if (cleanTitle) {
-        const tmdbPoster = await this.fetchTmdbPoster(cleanTitle, year, contentType, rawTitle);
-        if (tmdbPoster) {
-          return storePoster(tmdbPoster);
-        }
-      }
-
-      // 4. High quality official poster from IMDb (fast 50-100ms, highly reliable CDN, never expires or returns 404)
-      if (cleanTitle) {
-        const imdbPoster = await this.fetchImdbPoster(cleanTitle, year, contentType);
-        if (imdbPoster) {
-          return storePoster(imdbPoster);
-        }
-      }
-
-      // 5. Fallback: extract poster directly from the torrent release page (for TV shows, rare items not on IMDb)
+      // Fallback: extract poster directly from the torrent release page
       if (pageUrl && pageUrl.startsWith('http')) {
         try {
           const pagePoster = await this.extractPosterFromPage(pageUrl, cleanTitle);
@@ -1034,9 +1169,17 @@ export class PosterService {
         }
       }
 
+      if (titleKey && this.titlePosterCache.has(titleKey)) {
+        const fallback = this.titlePosterCache.get(titleKey);
+        if (fallback) return storePoster(fallback);
+      }
+
       return storePoster(null);
     } finally {
       this.posterPromises.delete(cacheKey);
+      if (titleKey) {
+        this.titlePosterPromises.delete(titleKey);
+      }
     }
   }
 
@@ -1485,26 +1628,36 @@ export class PosterService {
       }
     }
 
-    // MegaPeer: first image inside #descr
+    // MegaPeer: images inside #descr (excluding badges/ratings/screenshots)
     if (pageUrl.includes('megapeer')) {
       const descrMatch = html.match(/id=["']descr["'][^>]*>([\s\S]*?)<\/td>/i);
       const content = descrMatch ? descrMatch[1] : html;
-      const imgMatch = content.match(/<img[^>]+src=['"]([^'"]+\.(?:jpg|jpeg|webp|png)(?:\?[^'"]*)?)['"]/i);
-      if (imgMatch && imgMatch[1].startsWith('http')) {
-        const url = unwrapImageUrl(imgMatch[1]);
-        if (!isBadgeOrRatingImageUrl(url, imgMatch[0]) && !isDeadOrBlockedImageUrl(url)) return url;
+      const imgMatches = content.matchAll(/<img[^>]+src=['"]([^'"]+\.(?:jpg|jpeg|webp|png)(?:\?[^'"]*)?)['"][^>]*>/gi);
+      for (const m of imgMatches) {
+        const rawSrc = m[1];
+        if (rawSrc.startsWith('http')) {
+          const url = unwrapImageUrl(rawSrc);
+          if (!isBadgeOrRatingImageUrl(url, m[0]) && !isDeadOrBlockedImageUrl(url)) {
+            if (!m[0].includes('lazy-screenshot') && !url.includes('/thumb/')) {
+              return url;
+            }
+          }
+        }
       }
     }
 
-    // RuTor: first image inside #details (excluding icons)
+    // RuTor: images inside #details (excluding icons/badges)
     if (pageUrl.includes('rutor')) {
       const detailsMatch = html.match(/id=["']details["'][^>]*>([\s\S]*?)<\/table>/i);
       const content = detailsMatch ? detailsMatch[1] : html;
-      const imgMatch = content.match(/<img[^>]+src=['"]([^'"]+\.(?:jpg|jpeg|webp|png)(?:\?[^'"]*)?)['"]/i);
-      if (imgMatch && imgMatch[1].startsWith('http')) {
-        const url = unwrapImageUrl(imgMatch[1]);
-        if (!url.includes('s.rutor.info') && !isBadgeOrRatingImageUrl(url, imgMatch[0]) && !isDeadOrBlockedImageUrl(url)) {
-          return url;
+      const imgMatches = content.matchAll(/<img[^>]+src=['"]([^'"]+\.(?:jpg|jpeg|webp|png)(?:\?[^'"]*)?)['"][^>]*>/gi);
+      for (const m of imgMatches) {
+        const rawSrc = m[1];
+        if (rawSrc.startsWith('http')) {
+          const url = unwrapImageUrl(rawSrc);
+          if (!url.includes('s.rutor.info') && !isBadgeOrRatingImageUrl(url, m[0]) && !isDeadOrBlockedImageUrl(url)) {
+            return url;
+          }
         }
       }
     }

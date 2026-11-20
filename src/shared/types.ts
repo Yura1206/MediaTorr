@@ -166,8 +166,23 @@ export interface RendererApi {
   resolvePoster: (title: string, year?: number, pageUrl?: string, contentType?: string) => Promise<string | null>;
   resolveRatings?: (title: string, year?: number, pageUrl?: string, contentType?: string) => Promise<FilmRatings | null>;
   testGateways?: (workerUrl?: string, backupUrl?: string) => Promise<GatewayTestResult>;
+  testPosterSources?: () => Promise<PosterSourcesTestResult>;
   transcribeAudio?: (audioData: number[]) => Promise<{ ok: boolean; text?: string; error?: string }>;
   correctQuery?: (query: string) => Promise<string>;
+}
+
+export interface PosterSourceTestItem {
+  id: 'torrentkino' | 'kinopoisk' | 'filmru';
+  name: string;
+  status: 'ok' | 'error';
+  message: string;
+  posterUrl?: string;
+  durationMs: number;
+}
+
+export interface PosterSourcesTestResult {
+  film: string;
+  sources: PosterSourceTestItem[];
 }
 
 declare global {

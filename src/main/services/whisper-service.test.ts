@@ -35,6 +35,9 @@ describe('whisper-service query autocorrection rules', () => {
 
     const res2 = await autoCorrectTitle('нейровася');
     expect(res2).toBe('нейровася');
+
+    const res3 = await autoCorrectTitle('инопланетянин');
+    expect(res3).toBe('инопланетянин');
   });
 
   it('autoCorrectTitle fixes typos without adding season', async () => {

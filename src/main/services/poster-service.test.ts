@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { titlesMatch, PosterService } from './poster-service';
+import { titlesMatch, PosterService, isBadgeOrRatingImageUrl } from './poster-service';
 import { setGatewayConfig } from '../providers/provider';
 
 describe('titlesMatch', () => {
@@ -303,6 +303,39 @@ describe('PosterService extraction', () => {
         poster?.includes('film.ru');
       expect(isFromRussianSource).toBe(true);
       setGatewayConfig({ bypassBlocking: false });
+    });
+
+    it('rejects IMDb/KP rating badges like imdb.desol.one and extracts real poster on MegaPeer', () => {
+      expect(isBadgeOrRatingImageUrl('https://imdb.desol.one/tt37675123.png', "<img src='https://imdb.desol.one/tt37675123.png' width='102' height='38' alt='IMDb-37675123'>")).toBe(true);
+      expect(isBadgeOrRatingImageUrl('https://rating.kinopoisk.ru/6739485.gif', "<img src='https://rating.kinopoisk.ru/6739485.gif' width='102' height='38'>")).toBe(true);
+      expect(isBadgeOrRatingImageUrl('https://i129.fastpic.org/big/2026/1112/d8/poster.jpg', "<img src='https://i129.fastpic.org/big/2026/1112/d8/poster.jpg'>")).toBe(false);
+
+      const service = new PosterService();
+      const html = `
+        <td id="descr">
+          <img src='https://imdb.desol.one/tt37675123.png' width='102' height='38' alt='IMDb-37675123'>
+          <br>
+          <img src='https://i129.fastpic.org/big/2026/1112/d8/real_allen_poster.jpg'>
+          <br>
+          <img class="lazy-screenshot" data-src='https://i129.fastpic.org/thumb/2026/1112/1d/_screenshot.jpeg'>
+        </td>
+      `;
+      // @ts-expect-error accessing private method for unit test
+      const extracted = service.extractPosterFromHtml(html, 'https://megapeer.vip/torrent/217483');
+      expect(extracted).toBe('https://i129.fastpic.org/big/2026/1112/d8/real_allen_poster.jpg');
+    });
+
+    it('tests bypass poster sources successfully on classic film (Интерстеллар)', async () => {
+      const service = new PosterService();
+      const result = await service.testBypassSources();
+      expect(result.film).toContain('Интерстеллар');
+      expect(result.sources).toHaveLength(3);
+      const tk = result.sources.find((s) => s.id === 'torrentkino');
+      const kp = result.sources.find((s) => s.id === 'kinopoisk');
+      const filmRu = result.sources.find((s) => s.id === 'filmru');
+      expect(tk?.status).toBe('ok');
+      expect(kp?.status).toBe('ok');
+      expect(filmRu?.status).toBe('ok');
     });
   });
 });

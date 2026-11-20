@@ -136,6 +136,10 @@ export function hasActualCorrection(original: string, candidate: string): boolea
 
       const dist = levenshteinDistance(ow, cw);
       const maxAllowedDist = ow.length > 5 ? 2 : 1;
+      // Никогда не предлагать грамматические окончания/множественные формы как опечатку (например: "инопланетянин" -> "инопланетянины")
+      if (Math.abs(ow.length - cw.length) === 1 && (ow.startsWith(cw) || cw.startsWith(ow))) {
+        return false;
+      }
       if (dist <= maxAllowedDist) {
         typoFound = true;
       } else {
@@ -169,30 +173,41 @@ export async function autoCorrectTitle(text: string): Promise<string> {
   const original = text.trim();
 
   // 1. Yandex Speller: check dictionary spelling for typos
+  let spellerConfirmedValid = false;
   try {
     const url = 'https://speller.yandex.net/services/spellservice.json/checkText?lang=ru,en&text=' + encodeURIComponent(original);
     const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
     if (res.ok) {
       const items = await res.json() as Array<{ word: string; s: string[] }>;
-      if (Array.isArray(items) && items.length > 0) {
-        let corrected = original;
-        for (const item of items) {
-          if (item.word && item.s && item.s[0]) {
-            const regex = new RegExp(`\\b${item.word}\\b`, 'gi');
-            corrected = corrected.replace(regex, item.s[0]);
+      if (Array.isArray(items)) {
+        if (items.length === 0) {
+          spellerConfirmedValid = true;
+        } else {
+          let corrected = original;
+          for (const item of items) {
+            if (item.word && item.s && item.s[0]) {
+              const regex = new RegExp(`\\b${item.word}\\b`, 'gi');
+              corrected = corrected.replace(regex, item.s[0]);
+            }
           }
-        }
-        corrected = corrected.replace(/^[.,!?:;\-–—\s]+|[.,!?:;\-–—\s]+$/g, '').trim();
-        if (corrected.length > 0) {
-          corrected = corrected.charAt(0).toUpperCase() + corrected.slice(1);
-        }
-        if (hasActualCorrection(original, corrected)) {
-          return corrected;
+          corrected = corrected.replace(/^[.,!?:;\-–—\s]+|[.,!?:;\-–—\s]+$/g, '').trim();
+          if (corrected.length > 0) {
+            corrected = corrected.charAt(0).toUpperCase() + corrected.slice(1);
+          }
+          if (hasActualCorrection(original, corrected)) {
+            return corrected;
+          }
         }
       }
     }
   } catch {
     // ignore network timeout
+  }
+
+  // Если словарь Яндекса подтвердил, что слово написано без единой ошибки,
+  // не заменять его на автодополнения из Google
+  if (spellerConfirmedValid && !original.includes(' ')) {
+    return original;
   }
 
   // 2. Google Suggest: check if common search queries provide typo/compound corrections

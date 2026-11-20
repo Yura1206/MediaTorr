@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppSettings, ContentType, DetectedApp, DynamicRange, FilmRatings, FilterState, ProviderState, Resolution, SortState, TorrentResult } from '../shared/types';
+import type { AppSettings, ContentType, DetectedApp, DynamicRange, FilmRatings, FilterState, PosterSourcesTestResult, ProviderState, Resolution, SortState, TorrentResult } from '../shared/types';
 import { emptyFilters, filterResults, sortResults } from '../main/lib/filter-engine';
 
 const resolutionLabels: Record<Resolution, string> = {
@@ -2779,6 +2779,8 @@ function SettingsDialog({
     backup?: { ok: boolean; status?: number; error?: string };
   } | null>(null);
   const [testingGateways, setTestingGateways] = useState(false);
+  const [posterSourcesResults, setPosterSourcesResults] = useState<PosterSourcesTestResult | null>(null);
+  const [testingPosterSources, setTestingPosterSources] = useState(false);
 
   const handleTestGateways = async () => {
     if (!window.torrentApi.testGateways) return;
@@ -2797,6 +2799,25 @@ function SettingsDialog({
       onToast('Ошибка при выполнении проверки шлюзов.');
     } finally {
       setTestingGateways(false);
+    }
+  };
+
+  const handleTestPosterSources = async () => {
+    if (!window.torrentApi.testPosterSources) return;
+    setTestingPosterSources(true);
+    try {
+      const res = await window.torrentApi.testPosterSources();
+      setPosterSourcesResults(res);
+      const allOk = res.sources.every((s) => s.status === 'ok');
+      if (allOk) {
+        onToast('Все источники постеров (TorrentKino, Кинопоиск, Film.ru) успешно ответили напрямую!');
+      } else {
+        onToast('Некоторые источники постеров завершили проверку с ошибками.');
+      }
+    } catch {
+      onToast('Ошибка при проверке источников постеров.');
+    } finally {
+      setTestingPosterSources(false);
     }
   };
 
@@ -2903,15 +2924,27 @@ function SettingsDialog({
         <div className="setting-block">
           <div className="setting-head">
             <h3>Обход блокировок трекеров в РФ</h3>
-            <button
-              className="primary"
-              type="button"
-              onClick={() => void handleTestGateways()}
-              disabled={testingGateways || !draft.bypassBlocking}
-              style={{ width: '175px', minWidth: '175px', textAlign: 'center', whiteSpace: 'nowrap', flexShrink: 0 }}
-            >
-              {testingGateways ? 'Проверяем…' : 'Проверить шлюзы'}
-            </button>
+            <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+              <button
+                className="secondary"
+                type="button"
+                onClick={() => void handleTestPosterSources()}
+                disabled={testingPosterSources || !draft.bypassBlocking}
+                style={{ width: '155px', minWidth: '155px', textAlign: 'center', whiteSpace: 'nowrap' }}
+                title="Проверить прямую загрузку постеров (TorrentKino, Кинопоиск, Film.ru)"
+              >
+                {testingPosterSources ? 'Проверяем…' : 'Проверить постеры'}
+              </button>
+              <button
+                className="primary"
+                type="button"
+                onClick={() => void handleTestGateways()}
+                disabled={testingGateways || !draft.bypassBlocking}
+                style={{ width: '155px', minWidth: '155px', textAlign: 'center', whiteSpace: 'nowrap' }}
+              >
+                {testingGateways ? 'Проверяем…' : 'Проверить шлюзы'}
+              </button>
+            </div>
           </div>
           <p className="setting-description">
             Использование прокси-шлюзов для доступа к трекерам
@@ -2982,6 +3015,22 @@ function SettingsDialog({
                   {gatewayTestResults.backup?.ok ? '✓ Доступен' : `✗ ${gatewayTestResults.backup?.error || 'Недоступен'}`}
                 </span>
               </div>
+            </div>
+          )}
+
+          {draft.bypassBlocking && posterSourcesResults && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px 14px', background: '#0b0f17', border: '1px solid #1e293b', borderRadius: '8px', marginTop: '10px' }}>
+              <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '2px' }}>
+                Тест загрузки постеров (фильм «{posterSourcesResults.film}» напрямую без шлюзов):
+              </div>
+              {posterSourcesResults.sources.map((src) => (
+                <div key={src.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px' }}>
+                  <span style={{ color: '#cbd5e1' }}>• {src.name}:</span>
+                  <span style={{ fontWeight: 650, color: src.status === 'ok' ? '#22c55e' : '#ef4444' }}>
+                    {src.status === 'ok' ? `✓ Доступен (${src.durationMs} мс)` : `✗ ${src.message}`}
+                  </span>
+                </div>
+              ))}
             </div>
           )}
         </div>
