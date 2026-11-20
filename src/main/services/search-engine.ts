@@ -96,7 +96,7 @@ export class SearchEngine {
   }
 
   cancel(requestId: string): void {
-    this.active.get(requestId)?.abort();
+    this.active.get(requestId)?.abort(new Error('SearchCancelled'));
     this.active.delete(requestId);
   }
 

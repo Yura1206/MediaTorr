@@ -18,6 +18,9 @@ import { autoCorrectTitle, transcribeAudio } from './services/whisper-service';
 import type { AppSettings, GatewayTestResult, SearchRequest, TorrentResult } from '../shared/types';
 
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
+// Отключаем MediaRouter и mDNS обнаружение локальных устройств (Chromecast/DIAL),
+// чтобы Chromium не открывал слушающие UDP-порты и Windows Firewall не выдавал предупреждение
+app.commandLine.appendSwitch('disable-features', 'MediaRouter,DialMediaRouteProvider');
 
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
@@ -290,7 +293,11 @@ function getSignalError(signal?: AbortSignal): Error {
   if (signal?.reason && (signal.reason.name === 'TimeoutError' || String(signal.reason).toLowerCase().includes('timeout'))) {
     return new ProviderError('RuTracker timeout', 'Время ожидания ответа RuTracker истекло');
   }
-  return new Error('Поиск отменён');
+  const reasonStr = String(signal?.reason?.message || signal?.reason || '');
+  if (reasonStr.includes('SearchCancelled') || reasonStr.includes('Поиск отменён')) {
+    return new Error('Поиск отменён');
+  }
+  return new ProviderError('RuTracker timeout', 'Время ожидания ответа RuTracker истекло');
 }
 
 async function fetchRuTrackerPage(
