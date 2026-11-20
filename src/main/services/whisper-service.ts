@@ -45,7 +45,7 @@ function normalizeSpeechResult(text: string): string {
     [/(?<!\p{L})игра\s+престолов(?!\p{L})/giu, 'Игра престолов'],
     [/(?<!\p{L})звездные\s+войны(?!\p{L})/giu, 'Звёздные войны'],
     [/(?<!\p{L})во\s+все\s+тяжкие(?!\p{L})/giu, 'Во все тяжкие'],
-    [/(?<!\p{L})(?:ган[г]?стер[\s-]*л[еэ]нд|gangster[\s-]*land)(?!\p{L})/giu, 'Гангстерленд'],
+    [/(?<!\p{L})(?:га[нл]?[гк]?стер[\s-]*л[еэ]н?[дт]|gangster[\s-]*land)(?!\p{L})/giu, 'Гангстерленд'],
     [/(?<!\p{L})человек[\s-]+паук(?!\p{L})/giu, 'Человек-паук'],
     [/(?<!\p{L})ла[\s-]+ла[\s-]+л[еэ]нд(?!\p{L})/giu, 'Ла-Ла Ленд'],
     [/(?<!\p{L})д[еэ]д[\s-]*пул(?!\p{L})/giu, 'Дэдпул'],
@@ -139,7 +139,7 @@ export function hasActualCorrection(original: string, candidate: string): boolea
       if (ow === cw) continue;
 
       const dist = levenshteinDistance(ow, cw);
-      const maxAllowedDist = ow.length > 5 ? 2 : 1;
+      const maxAllowedDist = ow.length >= 10 ? 3 : (ow.length > 5 ? 2 : 1);
       // Никогда не предлагать грамматические окончания/множественные формы как опечатку (например: "инопланетянин" -> "инопланетянины")
       if (Math.abs(ow.length - cw.length) === 1 && (ow.startsWith(cw) || cw.startsWith(ow))) {
         return false;
@@ -162,7 +162,8 @@ export function hasActualCorrection(original: string, candidate: string): boolea
 
     if (Math.abs(noSpaceOrig.length - noSpaceCand.length) <= 2) {
       const dist = levenshteinDistance(noSpaceOrig, noSpaceCand);
-      const maxAllowedDist = Math.min(noSpaceOrig.length, noSpaceCand.length) > 5 ? 2 : 1;
+      const minLen = Math.min(noSpaceOrig.length, noSpaceCand.length);
+      const maxAllowedDist = minLen >= 10 ? 3 : (minLen > 5 ? 2 : 1);
       if (dist <= maxAllowedDist) {
         return true;
       }

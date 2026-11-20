@@ -56,5 +56,8 @@ describe('whisper-service query autocorrection rules', () => {
 
     const res3 = await autoCorrectTitle('гангстерлэнд');
     expect(res3).toBe('Гангстерленд');
+
+    const res4 = await autoCorrectTitle('Галкстер Лент');
+    expect(res4).toBe('Гангстерленд');
   });
 });
