@@ -137,13 +137,13 @@ describe('PosterService extraction', () => {
 
   it('correctly picks series poster instead of movie poster for Джуманджи 1996', async () => {
     const service = new PosterService();
-    // For series 1996, it should resolve to dzhumandzhi-1996.webp, NOT 1995 movie!
+    // For series 1996, it should resolve to 1996 series poster, NOT 1995 movie!
     const seriesPoster = await service.resolvePoster('Джуманджи', 1996, 'https://rutor.info/torrent/12345', 'series');
-    expect(seriesPoster).toContain('dzhumandzhi-1996.webp');
+    expect(seriesPoster).toMatch(/dzhumandzhi-1996\.webp|m0bk6n6sHU612ZbZ4qGQhpGdZVT/);
 
-    // For movie 1995, it should resolve to dzhumandzhi-1995.webp
+    // For movie 1995, it should resolve to 1995 movie poster
     const moviePoster = await service.resolvePoster('Джуманджи', 1995, 'https://rutor.info/torrent/54321', 'movie');
-    expect(moviePoster).toContain('dzhumandzhi-1995.webp');
+    expect(moviePoster).toMatch(/dzhumandzhi-1995\.webp|s5jCx2gd29X8JyFqjCsdQVJhIj2|vgpX75Y7C6Nkja0Fnvhxte8Ybid/);
   });
 
   it('shares resolved poster across other release cards for the same title', async () => {

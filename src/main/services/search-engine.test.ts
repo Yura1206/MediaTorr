@@ -35,4 +35,18 @@ describe('поисковый движок', () => {
     expect(response.results).toHaveLength(1);
     expect(response.results[0].id).toBe('good:2');
   });
+  it('синхронизирует постеры для первой страницы выдачи', async () => {
+    const provider: TorrentProvider = {
+      id: 'good',
+      name: 'Хороший',
+      check: async () => {},
+      search: async () => [result('good:1', 'good', 10), result('good:2', 'good', 5)]
+    };
+    const resolver = async (title: string) => `https://posters.test/${encodeURIComponent(title)}.jpg`;
+    const engine = new SearchEngine([provider], () => settings, () => {}, resolver);
+    const response = await engine.search({ requestId: 'req-posters', query: 'тестовый фильм', exact: false, contentType: 'all' });
+    expect(response.results).toHaveLength(2);
+    expect(response.results[0].poster).toBe('https://posters.test/%D0%A2%D0%B5%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D1%84%D0%B8%D0%BB%D1%8C%D0%BC.jpg');
+    expect(response.results[1].poster).toBe('https://posters.test/%D0%A2%D0%B5%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D1%84%D0%B8%D0%BB%D1%8C%D0%BC.jpg');
+  });
 });

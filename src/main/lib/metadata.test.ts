@@ -79,6 +79,9 @@ describe('метаданные релизов', () => {
     // Other canonical franchises
     expect(extractPart('Властелин колец: Две крепости / The Lord of the Rings: The Two Towers (2002)')).toBe(2);
     expect(extractPart('Властелин колец: Возвращение короля / The Return of the King (2003)')).toBe(3);
+    expect(extractPart('Властелин колец (2001) BDRip 1080p')).toBe(1);
+    expect(extractPart('Властелин колец (2002) Remux')).toBe(2);
+    expect(extractPart('Властелин колец (2003) 2160p')).toBe(3);
     expect(extractPart('Пираты Карибского моря: Сундук мертвеца / Pirates of the Caribbean: Dead Man\'s Chest (2006)')).toBe(2);
     expect(extractPart('Тор: Рагнарёк / Thor: Ragnarok (2017) BDRip')).toBe(3);
     expect(extractPart('Тёмный рыцарь: Возрождение легенды / The Dark Knight Rises (2012)')).toBe(3);

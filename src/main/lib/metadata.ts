@@ -419,9 +419,9 @@ const CANONICAL_FRANCHISES: FranchisePattern[] = [
   {
     franchiseKeywords: /властелин\s*колец|lord\s*of\s*the\s*rings/i,
     parts: [
-      { part: 3, pattern: /возвращение\s*(?:короля|государя)|return\s*of\s*the\s*king/i },
-      { part: 2, pattern: /две\s*(?:крепости|башни|сорванные\s*башни)|two\s*towers/i },
-      { part: 1, pattern: /братство\s*кольца|fellowship\s*of\s*the\s*ring/i }
+      { part: 3, pattern: /возвращение\s*(?:короля|государя)|return\s*of\s*the\s*king|\b2003\b/i },
+      { part: 2, pattern: /две\s*(?:крепости|башни|сорванные\s*башни)|two\s*towers|\b2002\b/i },
+      { part: 1, pattern: /братство\s*кольца|fellowship\s*of\s*the\s*ring|\b2001\b/i }
     ]
   },
   // Хоббит / The Hobbit

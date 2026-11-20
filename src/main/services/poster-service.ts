@@ -873,6 +873,33 @@ export class PosterService {
     }
   }
 
+  getCachedPoster(title: string, year?: number, pageUrl?: string, contentType?: string): string | null | undefined {
+    const cleanTitle = cleanTitleForSearch(title);
+    if (!cleanTitle && !pageUrl) return undefined;
+
+    const cacheKey = `${pageUrl || cleanTitle.toLowerCase()}:${year ?? ''}:${contentType ?? ''}`;
+    if (this.cache.has(cacheKey)) {
+      return this.cache.get(cacheKey) ?? null;
+    }
+
+    const normKey = cleanTitle ? normalizeTitle(cleanTitle) : '';
+    const titleKey = normKey ? `${normKey}:${year ?? ''}:${contentType ?? ''}` : '';
+    if (titleKey) {
+      if (this.titlePosterCache.has(titleKey)) {
+        return this.titlePosterCache.get(titleKey) ?? null;
+      }
+      if (!contentType) {
+        const unTyped = this.titlePosterCache.get(`${normKey}:${year ?? ''}:`);
+        if (unTyped !== undefined) return unTyped;
+      }
+      if (contentType === 'series' || contentType === 'reality') {
+        const series = this.titlePosterCache.get(`${normKey}::${contentType}`) || this.titlePosterCache.get(`${normKey}::series`) || this.titlePosterCache.get(`${normKey}::reality`);
+        if (series !== undefined) return series;
+      }
+    }
+    return undefined;
+  }
+
   async resolvePoster(title: string, year?: number, pageUrl?: string, contentType?: string): Promise<string | null> {
     const cleanTitle = cleanTitleForSearch(title);
     if (!cleanTitle && !pageUrl) return null;
@@ -900,7 +927,7 @@ export class PosterService {
         cachedTitlePoster = this.titlePosterCache.get(seriesKey) || this.titlePosterCache.get(`${normKey}::series`) || this.titlePosterCache.get(`${normKey}::reality`);
       }
 
-      if (cachedTitlePoster) {
+      if (cachedTitlePoster !== undefined) {
         this.cache.set(cacheKey, cachedTitlePoster);
         return cachedTitlePoster;
       }
@@ -908,10 +935,8 @@ export class PosterService {
       // If another card for the SAME title is already resolving in parallel, wait for it!
       if (this.titlePosterPromises.has(titleKey)) {
         const sharedPoster = await this.titlePosterPromises.get(titleKey)!;
-        if (sharedPoster) {
-          this.cache.set(cacheKey, sharedPoster);
-          return sharedPoster;
-        }
+        this.cache.set(cacheKey, sharedPoster);
+        return sharedPoster;
       }
     }
 
@@ -1052,7 +1077,7 @@ export class PosterService {
     try {
       const storePoster = (url: string | null) => {
         this.cache.set(cacheKey, url);
-        if (url && cleanTitle) {
+        if (cleanTitle) {
           const normKey = normalizeTitle(cleanTitle);
           const tKey = `${normKey}:${year ?? ''}:${contentType ?? ''}`;
           this.titlePosterCache.set(tKey, url);
@@ -1086,41 +1111,68 @@ export class PosterService {
 
       const isBypass = Boolean(getGatewayConfig().bypassBlocking);
 
-      // 1. TorrentKino (самый быстрый, прямой ответ 100-200мс)
-      if (cleanTitle) {
-        const tkPoster = await this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle);
-        if (tkPoster) return storePoster(tkPoster);
-      }
-      if (pageUrl && pageUrl.includes('torrentkino.org')) {
-        const slugMatch = pageUrl.match(/\/films\/([^#?\/]+)/);
-        if (slugMatch) return storePoster(`https://torrentkino.org/images/posters/${slugMatch[1]}.webp`);
-      }
+      if (!isBypass) {
+        // РЕЖИМ БЕЗ ОБХОДА (напрямую, TMDB / IMDb доступны без блокировок):
+        // 1. TMDB (мгновенный официальный постер 80-150 мс)
+        if (cleanTitle) {
+          try {
+            const tmdb = await this.fetchTmdbPoster(cleanTitle, year, contentType, rawTitle);
+            if (tmdb) return storePoster(tmdb);
+          } catch {}
+        }
 
-      // 2. Film.ru (быстрый отечественный каталог, пинг ~250мс)
-      if (cleanTitle) {
-        const filmRuPoster = await this.fetchFilmRuPoster(cleanTitle, year, contentType, rawTitle);
-        if (filmRuPoster) return storePoster(filmRuPoster);
-      }
+        // 2. IMDb
+        if (cleanTitle) {
+          try {
+            const imdb = await this.fetchImdbPoster(cleanTitle, year, contentType);
+            if (imdb) return storePoster(imdb);
+          } catch {}
+        }
 
-      // 3. Кинопоиск (прямой Yandex CDN)
-      if (cleanTitle) {
-        const kpPoster = await this.fetchKinopoiskPoster(cleanTitle, year, contentType, pageUrl, rawTitle);
-        if (kpPoster) return storePoster(kpPoster);
-      }
+        // 3. TorrentKino
+        if (cleanTitle) {
+          const tkPoster = await this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle);
+          if (tkPoster) return storePoster(tkPoster);
+        }
+        if (pageUrl && pageUrl.includes('torrentkino.org')) {
+          const slugMatch = pageUrl.match(/\/films\/([^#?\/]+)/);
+          if (slugMatch) return storePoster(`https://torrentkino.org/images/posters/${slugMatch[1]}.webp`);
+        }
 
-      // Если обход блокировок ОТКЛЮЧЕН: дополнительный фоллбэк TMDB / IMDb с быстрым таймаутом
-      if (!isBypass && cleanTitle) {
-        try {
-          const foreignPoster = await Promise.race([
-            (async () => {
-              const tmdb = await this.fetchTmdbPoster(cleanTitle, year, contentType, rawTitle);
-              if (tmdb) return tmdb;
-              return await this.fetchImdbPoster(cleanTitle, year, contentType);
-            })(),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500))
-          ]);
-          if (foreignPoster) return storePoster(foreignPoster);
-        } catch {}
+        // 4. Film.ru
+        if (cleanTitle) {
+          const filmRuPoster = await this.fetchFilmRuPoster(cleanTitle, year, contentType, rawTitle);
+          if (filmRuPoster) return storePoster(filmRuPoster);
+        }
+
+        // 5. Кинопоиск
+        if (cleanTitle) {
+          const kpPoster = await this.fetchKinopoiskPoster(cleanTitle, year, contentType, pageUrl, rawTitle);
+          if (kpPoster) return storePoster(kpPoster);
+        }
+      } else {
+        // РЕЖИМ С ОБХОДОМ БЛОКИРОВОК (прямые российские источники: TorrentKino -> Film.ru -> Кинопоиск):
+        // 1. TorrentKino (самый быстрый, прямой ответ 100-200мс)
+        if (cleanTitle) {
+          const tkPoster = await this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle);
+          if (tkPoster) return storePoster(tkPoster);
+        }
+        if (pageUrl && pageUrl.includes('torrentkino.org')) {
+          const slugMatch = pageUrl.match(/\/films\/([^#?\/]+)/);
+          if (slugMatch) return storePoster(`https://torrentkino.org/images/posters/${slugMatch[1]}.webp`);
+        }
+
+        // 2. Film.ru (быстрый отечественный каталог, пинг ~250мс)
+        if (cleanTitle) {
+          const filmRuPoster = await this.fetchFilmRuPoster(cleanTitle, year, contentType, rawTitle);
+          if (filmRuPoster) return storePoster(filmRuPoster);
+        }
+
+        // 3. Кинопоиск (прямой Yandex CDN)
+        if (cleanTitle) {
+          const kpPoster = await this.fetchKinopoiskPoster(cleanTitle, year, contentType, pageUrl, rawTitle);
+          if (kpPoster) return storePoster(kpPoster);
+        }
       }
 
       // Локальный фоллбэк: извлечение постера со страницы самой раздачи

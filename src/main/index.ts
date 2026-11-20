@@ -751,17 +751,23 @@ app.whenReady().then(async () => {
     }
   }
 
-  engine = new SearchEngine([
-    new RutorProvider(),
-    new NnmClubProvider(),
-    new MegapeerProvider(),
-    new TorrentKinoProvider(),
-    new RutrackerProvider(
-      () => storage.rutrackerAuth,
-      () => (url: string, init?: RequestInit) => rutrackerSession.fetch(url, init),
-      (url: string, signal?: AbortSignal) => fetchRuTrackerPage(url, signal)
-    )
-  ], () => storage.settings, (query) => { void storage.addHistory(query); });
+  engine = new SearchEngine(
+    [
+      new RutorProvider(),
+      new NnmClubProvider(),
+      new MegapeerProvider(),
+      new TorrentKinoProvider(),
+      new RutrackerProvider(
+        () => storage.rutrackerAuth,
+        () => (url: string, init?: RequestInit) => rutrackerSession.fetch(url, init),
+        (url: string, signal?: AbortSignal) => fetchRuTrackerPage(url, signal)
+      )
+    ],
+    () => storage.settings,
+    (query) => { void storage.addHistory(query); },
+    (title, year, pageUrl, contentType) => posterService.resolvePoster(title, year, pageUrl, contentType),
+    (title, year, pageUrl, contentType) => posterService.getCachedPoster(title, year, pageUrl, contentType)
+  );
 
   registerIpc();
   await createWindow();
