@@ -1,4 +1,4 @@
-import { APP_USER_AGENT, fetchPage } from '../providers/provider';
+import { APP_USER_AGENT, fetchPage, getGatewayConfig } from '../providers/provider';
 import { FilmRatings } from '../../shared/types';
 
 const RU_TO_EN_MAP: Record<string, string> = {
@@ -936,6 +936,59 @@ export class PosterService {
         }
       }
 
+      const isBypass = Boolean(getGatewayConfig().bypassBlocking);
+
+      // Если обход блокировок ВКЛЮЧЕН: строго 3 российских источника НАПРЯМУЮ БЕЗ ШЛЮЗОВ
+      // 1. TorrentKino -> 2. Кинопоиск -> 3. Film.ru
+      if (isBypass) {
+        // 1. TorrentKino
+        if (cleanTitle) {
+          const catalogPoster = await this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle);
+          if (catalogPoster) {
+            return storePoster(catalogPoster);
+          }
+        }
+
+        if (pageUrl && pageUrl.includes('torrentkino.org')) {
+          const slugMatch = pageUrl.match(/\/films\/([^#?\/]+)/);
+          if (slugMatch) {
+            const url = `https://torrentkino.org/images/posters/${slugMatch[1]}.webp`;
+            return storePoster(url);
+          }
+        }
+
+        // 2. Кинопоиск (прямой доступ через Yandex CDN st.kp.yandex.net)
+        if (cleanTitle) {
+          const kpPoster = await this.fetchKinopoiskPoster(cleanTitle, year, contentType, pageUrl, rawTitle);
+          if (kpPoster) {
+            return storePoster(kpPoster);
+          }
+        }
+
+        // 3. Film.ru (прямой поиск и постеры с film.ru)
+        if (cleanTitle) {
+          const filmRuPoster = await this.fetchFilmRuPoster(cleanTitle, year, contentType, rawTitle);
+          if (filmRuPoster) {
+            return storePoster(filmRuPoster);
+          }
+        }
+
+        // Локальный фоллбэк: извлечение постера со страницы самой раздачи
+        if (pageUrl && pageUrl.startsWith('http')) {
+          try {
+            const pagePoster = await this.extractPosterFromPage(pageUrl, cleanTitle);
+            if (pagePoster) {
+              return storePoster(pagePoster);
+            }
+          } catch {
+            // Ignore
+          }
+        }
+
+        return storePoster(null);
+      }
+
+      // Если обход блокировок ОТКЛЮЧЕН: оставляем стандартную цепочку (TMDB -> IMDb -> Page)
       // 1. First priority: fast catalog search by title & year & contentType (instant 50-80ms CDN poster)
       if (cleanTitle) {
         const catalogPoster = await this.getOrSearchCatalog(cleanTitle, year, contentType, rawTitle);
@@ -984,6 +1037,186 @@ export class PosterService {
       return storePoster(null);
     } finally {
       this.posterPromises.delete(cacheKey);
+    }
+  }
+
+  private async fetchKinopoiskPoster(
+    cleanTitle: string,
+    year?: number,
+    contentType?: string,
+    pageUrl?: string,
+    rawTitle?: string
+  ): Promise<string | null> {
+    const normClean = normalizeTitle(cleanTitle);
+    const isTargetSeries = contentType === 'series' || contentType === 'reality';
+    const isTargetMovie = contentType === 'movie';
+
+    let knownKpId: string | undefined;
+
+    // Type-specific overrides for ambiguous titles
+    if (normClean === 'викинги') {
+      if (isTargetMovie) {
+        if (year === 1958) knownKpId = '8535';
+        else knownKpId = '673716';
+      } else {
+        knownKpId = '682255';
+      }
+    }
+
+    if (!knownKpId) {
+      knownKpId =
+        this.knownKpIds.get(cleanTitle.toLowerCase()) ||
+        this.knownKpIds.get(normClean) ||
+        this.kpIdByTitle.get(cleanTitle.toLowerCase()) ||
+        this.kpIdByTitle.get(normClean) ||
+        KNOWN_KINOPOISK_IDS[cleanTitle.toLowerCase()] ||
+        KNOWN_KINOPOISK_IDS[normClean];
+    }
+
+    if (!knownKpId) {
+      for (const [key, id] of Object.entries(KNOWN_KINOPOISK_IDS)) {
+        if (normClean === normalizeTitle(key) || titlesMatch(cleanTitle, key)) {
+          knownKpId = id;
+          break;
+        }
+      }
+    }
+
+    // Check if pageUrl contains kinopoisk ID
+    if (!knownKpId && pageUrl) {
+      const match = pageUrl.match(/kinopoisk\.ru\/(?:film|series)\/(\d+)/i) || pageUrl.match(/[?&]kp(?:_id)?=(\d+)/i);
+      if (match) {
+        knownKpId = match[1];
+      }
+    }
+
+    // If still not known, try to get kpId from TorrentKino search API (direct)
+    if (!knownKpId) {
+      try {
+        const queries = [cleanTitle];
+        if (rawTitle) {
+          const subParts = rawTitle.split(/[:\-–—\.]+/).map((p) => cleanTitleForSearch(p)).filter((p) => p.length >= 3);
+          for (const sp of subParts) {
+            if (!queries.includes(sp)) queries.push(sp);
+          }
+        }
+        for (const q of queries) {
+          const searchUrl = `https://torrentkino.org/api/search?q=${encodeURIComponent(q)}`;
+          const res = await fetch(searchUrl, {
+            headers: { 'User-Agent': APP_USER_AGENT },
+            signal: AbortSignal.timeout(3000)
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              results?: Array<{
+                kinopoiskId?: string | number;
+                title?: string;
+                originalTitle?: string;
+                year?: number;
+                contentType?: string;
+                type?: string;
+              }>;
+            };
+            if (Array.isArray(data.results)) {
+              for (const item of data.results) {
+                if (!item.kinopoiskId || !item.title) continue;
+                if (titlesMatch(q, item.title, item.originalTitle) || titlesMatch(cleanTitle, item.title, item.originalTitle)) {
+                  if (year && item.year && Math.abs(item.year - year) > 2) continue;
+                  knownKpId = String(item.kinopoiskId);
+                  this.kpIdByTitle.set(cleanTitle.toLowerCase(), knownKpId);
+                  this.kpIdByTitle.set(normClean, knownKpId);
+                  break;
+                }
+              }
+            }
+          }
+          if (knownKpId) break;
+        }
+      } catch {}
+    }
+
+    if (knownKpId) {
+      return `https://st.kp.yandex.net/images/film_iphone/iphone360_${knownKpId}.jpg`;
+    }
+
+    return null;
+  }
+
+  private async fetchFilmRuPoster(
+    cleanTitle: string,
+    year?: number,
+    contentType?: string,
+    rawTitle?: string
+  ): Promise<string | null> {
+    const normKey = normalizeTitle(cleanTitle);
+    const filmRuKey = `filmru:${normKey}:${year ?? ''}:${contentType ?? ''}`;
+    if (this.cache.has(filmRuKey)) {
+      return this.cache.get(filmRuKey) ?? null;
+    }
+
+    try {
+      const queries = [cleanTitle];
+      if (rawTitle) {
+        const subParts = rawTitle.split(/[:\-–—\.]+/).map((p) => cleanTitleForSearch(p)).filter((p) => p.length >= 3);
+        for (const sp of subParts) {
+          if (!queries.includes(sp)) {
+            queries.push(sp);
+          }
+        }
+      }
+
+      for (const q of queries) {
+        const url = `https://www.film.ru/search/result?text=${encodeURIComponent(q)}&type=all`;
+        const res = await fetch(url, {
+          headers: {
+            'User-Agent': APP_USER_AGENT
+          },
+          signal: AbortSignal.timeout(3500)
+        });
+        if (!res.ok) continue;
+        const html = await res.text();
+        const matches = [...html.matchAll(/<a href="(\/(?:movies|serials)\/[^"]+)"[^>]*>[\s\S]*?<img[^>]+src="([^"]+)"[^>]*>[\s\S]*?<strong>(.*?)<\/strong>(?:[\s\S]*?<span>(.*?)<\/span>)?(?:[\s\S]*?<span>(\d{4})[^<]*<\/span>)?/gi)];
+        if (!matches || matches.length === 0) continue;
+
+        for (const m of matches) {
+          const itemUrl = m[1];
+          const imgSrc = m[2];
+          const itemTitle = m[3] ? m[3].replace(/<[^>]+>/g, '').trim() : '';
+          const origTitle = m[4] ? m[4].replace(/<[^>]+>/g, '').trim() : '';
+          const itemYearStr = m[5];
+          const itemYear = itemYearStr ? parseInt(itemYearStr, 10) : undefined;
+
+          if (!titlesMatch(q, itemTitle, origTitle) && !titlesMatch(cleanTitle, itemTitle, origTitle)) {
+            continue;
+          }
+
+          // Content type filter
+          if (contentType) {
+            const isTargetSeries = contentType === 'series' || contentType === 'reality';
+            const isItemSeries = itemUrl.includes('/serials/');
+            if (isTargetSeries && !isItemSeries && matches.some((cand) => cand[1].includes('/serials/'))) {
+              continue;
+            }
+          }
+
+          // Year check
+          if (year && itemYear && Math.abs(itemYear - year) > 2) {
+            continue;
+          }
+
+          let posterUrl = imgSrc;
+          if (posterUrl.startsWith('/')) {
+            posterUrl = `https://www.film.ru${posterUrl}`;
+          }
+          this.cache.set(filmRuKey, posterUrl);
+          return posterUrl;
+        }
+      }
+      this.cache.set(filmRuKey, null);
+      return null;
+    } catch {
+      this.cache.set(filmRuKey, null);
+      return null;
     }
   }
 

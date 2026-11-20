@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { titlesMatch, PosterService } from './poster-service';
+import { setGatewayConfig } from '../providers/provider';
 
 describe('titlesMatch', () => {
   it('correctly matches exact or close titles', () => {
@@ -268,5 +269,40 @@ describe('PosterService extraction', () => {
     expect(posterYo).toBeDefined();
     expect(posterYe).toBeDefined();
     expect(posterYe).toBe(posterYo);
+  });
+
+  describe('Bypass blocking mode poster pipeline (TorrentKino -> Kinopoisk -> Film.ru)', () => {
+    it('uses TorrentKino / Kinopoisk / Film.ru when bypassBlocking is enabled', async () => {
+      setGatewayConfig({ bypassBlocking: true });
+      const service = new PosterService();
+      // Test movie available on Film.ru / Kinopoisk
+      const poster = await service.resolvePoster('Интерстеллар', 2014, undefined, 'movie');
+      expect(poster).toBeDefined();
+      expect(poster).not.toBeNull();
+      // Must come from direct Russian source, not TMDB
+      const isFromRussianSource = 
+        poster?.includes('torrentkino.org') ||
+        poster?.includes('kinopoisk') ||
+        poster?.includes('st.kp.yandex.net') ||
+        poster?.includes('film.ru');
+      expect(isFromRussianSource).toBe(true);
+      // Reset back
+      setGatewayConfig({ bypassBlocking: false });
+    });
+
+    it('resolves Film.ru poster for Russian TV series in bypass mode', async () => {
+      setGatewayConfig({ bypassBlocking: true });
+      const service = new PosterService();
+      const poster = await service.resolvePoster('Слово пацана', 2023, undefined, 'series');
+      expect(poster).toBeDefined();
+      expect(poster).not.toBeNull();
+      const isFromRussianSource = 
+        poster?.includes('torrentkino.org') ||
+        poster?.includes('kinopoisk') ||
+        poster?.includes('st.kp.yandex.net') ||
+        poster?.includes('film.ru');
+      expect(isFromRussianSource).toBe(true);
+      setGatewayConfig({ bypassBlocking: false });
+    });
   });
 });
