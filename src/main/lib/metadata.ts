@@ -406,6 +406,15 @@ const CANONICAL_FRANCHISES: FranchisePattern[] = [
       { part: 1, pattern: /философский\s*камень|sorcerer'?s\s*stone|philosopher'?s\s*stone/i }
     ]
   },
+  // Фантастические твари / Fantastic Beasts
+  {
+    franchiseKeywords: /фантастические\s*твари|fantastic\s*beasts/i,
+    parts: [
+      { part: 3, pattern: /тайны\s*дамблдора|secrets\s*of\s*dumbledore/i },
+      { part: 2, pattern: /преступления\s*грин[\s-]*де[\s-]*вальда|crimes\s*of\s*grindelwald/i },
+      { part: 1, pattern: /где\s*они\s*обитают|where\s*to\s*find\s*them/i }
+    ]
+  },
   // Властелин колец / The Lord of the Rings
   {
     franchiseKeywords: /властелин\s*колец|lord\s*of\s*the\s*rings/i,
@@ -455,6 +464,33 @@ const CANONICAL_FRANCHISES: FranchisePattern[] = [
       { part: 2, pattern: /и\s*вспыхнет\s*пламя|catching\s*fire/i }
     ]
   },
+  // Бегущий в лабиринте / The Maze Runner
+  {
+    franchiseKeywords: /бегущий\s*в\s*лабиринте|maze\s*runner/i,
+    parts: [
+      { part: 3, pattern: /лекарство\s*от\s*смерти|death\s*cure/i },
+      { part: 2, pattern: /испытание\s*огн[её]м|scorch\s*trials/i },
+      { part: 1, pattern: /бегущий\s*в\s*лабиринте|maze\s*runner/i }
+    ]
+  },
+  // Дивергент / Divergent
+  {
+    franchiseKeywords: /дивергент|инсургент|аллигент|divergent|insurgent|allegiant/i,
+    parts: [
+      { part: 3, pattern: /за\s*стеной|аллигент|allegiant/i },
+      { part: 2, pattern: /инсургент|insurgent/i },
+      { part: 1, pattern: /дивергент|divergent/i }
+    ]
+  },
+  // Хроники Нарнии / The Chronicles of Narnia
+  {
+    franchiseKeywords: /хроники\s*нарнии|chronicles\s*of\s*narnia/i,
+    parts: [
+      { part: 3, pattern: /покоритель\s*зари|voyage\s*of\s*the\s*dawn\s*treader/i },
+      { part: 2, pattern: /принц\s*каспиан|prince\s*caspian/i },
+      { part: 1, pattern: /лев,\s*колдунья|lion,\s*the\s*witch/i }
+    ]
+  },
   // Звёздные войны / Star Wars
   {
     franchiseKeywords: /зв[её]здные\s*войны|star\s*wars/i,
@@ -489,6 +525,187 @@ const CANONICAL_FRANCHISES: FranchisePattern[] = [
       { part: 2, pattern: /эра\s*альтрона|age\s*of\s*ultron/i }
     ]
   },
+  // Тор / Thor
+  {
+    franchiseKeywords: /\bтор\b|thor/i,
+    parts: [
+      { part: 4, pattern: /любовь\s*и\s*гром|love\s*and\s*thunder/i },
+      { part: 3, pattern: /рагнар[её]к|ragnarok/i },
+      { part: 2, pattern: /царство\s*тьмы|the\s*dark\s*world/i }
+    ]
+  },
+  // Первый мститель / Капитан Америка / Captain America
+  {
+    franchiseKeywords: /первый\s*мститель|капитан\s*америка|captain\s*america/i,
+    parts: [
+      { part: 4, pattern: /дивный\s*новый\s*мир|brave\s*new\s*world/i },
+      { part: 3, pattern: /противостояние|гражданская\s*война|civil\s*war/i },
+      { part: 2, pattern: /другая\s*война|зимний\s*солдат|winter\s*soldier/i },
+      { part: 1, pattern: /первый\s*мститель|the\s*first\s*avenger/i }
+    ]
+  },
+  // Человек-паук (MCU Том Холланд)
+  {
+    franchiseKeywords: /человек[\s-]*паук|spider[\s-]*man/i,
+    parts: [
+      { part: 3, pattern: /нет\s*пути\s*домой|no\s*way\s*home/i },
+      { part: 2, pattern: /вдали\s*от\s*дома|far\s*from\s*home/i },
+      { part: 1, pattern: /возвращение\s*домой|homecoming/i }
+    ]
+  },
+  // Человек-муравей / Ant-Man
+  {
+    franchiseKeywords: /человек[\s-]*муравей|ant[\s-]*man/i,
+    parts: [
+      { part: 3, pattern: /квантомания|quantumania/i },
+      { part: 2, pattern: /и\s*оса|and\s*the\s*wasp/i }
+    ]
+  },
+  // Дэдпул / Deadpool
+  {
+    franchiseKeywords: /дэдпул|дедпул|deadpool/i,
+    parts: [
+      { part: 3, pattern: /и\s*росомаха|&\s*wolverine/i }
+    ]
+  },
+  // Бэтмен / The Dark Knight (Трилогия Нолана)
+  {
+    franchiseKeywords: /т[её]мный\s*рыцарь|dark\s*knight|бэтмен|batman/i,
+    parts: [
+      { part: 3, pattern: /возрождение\s*легенды|rises/i },
+      { part: 2, pattern: /т[её]мный\s*рыцарь|the\s*dark\s*knight/i },
+      { part: 1, pattern: /начало|begins/i }
+    ]
+  },
+  // Люди Икс / X-Men
+  {
+    franchiseKeywords: /люди\s*икс|люди\s*x|x[\s-]*men/i,
+    parts: [
+      { part: 7, pattern: /т[её]мный\s*феникс|dark\s*phoenix/i },
+      { part: 6, pattern: /апокалипсис|apocalypse/i },
+      { part: 5, pattern: /дни\s*минувшего\s*будущего|days\s*of\s*future\s*past/i },
+      { part: 4, pattern: /первый\s*класс|first\s*class/i },
+      { part: 3, pattern: /последняя\s*битва|the\s*last\s*stand/i }
+    ]
+  },
+  // Росомаха / Wolverine
+  {
+    franchiseKeywords: /росомаха|логан|wolverine|logan/i,
+    parts: [
+      { part: 3, pattern: /логан|logan/i },
+      { part: 2, pattern: /бессмертный|the\s*wolverine/i },
+      { part: 1, pattern: /начало.*росомаха|origins.*wolverine/i }
+    ]
+  },
+  // Чужой / Alien
+  {
+    franchiseKeywords: /чужой|чужие|alien|aliens/i,
+    parts: [
+      { part: 7, pattern: /ромул|romulus/i },
+      { part: 6, pattern: /завет|covenant/i },
+      { part: 5, pattern: /прометей|prometheus/i },
+      { part: 4, pattern: /воскрешение|resurrection/i },
+      { part: 2, pattern: /чужие|aliens/i }
+    ]
+  },
+  // Хищник / Predator
+  {
+    franchiseKeywords: /хищник|хищники|predator|predators|prey/i,
+    parts: [
+      { part: 5, pattern: /добыча|prey/i },
+      { part: 3, pattern: /хищники|predators/i }
+    ]
+  },
+  // Планета обезьян / Planet of the Apes
+  {
+    franchiseKeywords: /планета\s*обезьян|planet\s*of\s*the\s*apes/i,
+    parts: [
+      { part: 4, pattern: /новое\s*царство|kingdom/i },
+      { part: 3, pattern: /война|war/i },
+      { part: 2, pattern: /революция|dawn/i },
+      { part: 1, pattern: /восстание|rise/i }
+    ]
+  },
+  // Трансформеры / Transformers
+  {
+    franchiseKeywords: /трансформеры|transformers|бамблби|bumblebee/i,
+    parts: [
+      { part: 7, pattern: /восхождение\s*звероботов|rise\s*of\s*the\s*beasts/i },
+      { part: 6, pattern: /бамблби|bumblebee/i },
+      { part: 5, pattern: /последний\s*рыцарь|the\s*last\s*knight/i },
+      { part: 4, pattern: /эпоха\s*истребления|age\s*of\s*extinction/i },
+      { part: 3, pattern: /т[её]мная\s*сторона\s*луны|dark\s*of\s*the\s*moon/i },
+      { part: 2, pattern: /месть\s*падших|revenge\s*of\s*the\s*fallen/i }
+    ]
+  },
+  // Парк / Мир Юрского периода / Jurassic Park & World
+  {
+    franchiseKeywords: /юрского\s*периода|jurassic/i,
+    parts: [
+      { part: 6, pattern: /господство|dominion/i },
+      { part: 5, pattern: /павшее\s*королевство|fallen\s*kingdom/i },
+      { part: 4, pattern: /мир\s*юрского\s*периода|jurassic\s*world/i },
+      { part: 2, pattern: /затерянный\s*мир|the\s*lost\s*world/i }
+    ]
+  },
+  // Джеймс Бонд / James Bond (Крейг)
+  {
+    franchiseKeywords: /бонд|007|james\s*bond|джеймс\s*бонд/i,
+    parts: [
+      { part: 5, pattern: /не\s*время\s*умирать|no\s*time\s*to\s*die/i },
+      { part: 4, pattern: /спектр|spectre/i },
+      { part: 3, pattern: /скайфолл|skyfall/i },
+      { part: 2, pattern: /квант\s*милосердия|quantum\s*of\s*solace/i },
+      { part: 1, pattern: /казино\s*рояль|casino\s*royale/i }
+    ]
+  },
+  // Три богатыря (Мельница)
+  {
+    franchiseKeywords: /три\s*богатыря|богатыр|алеша\s*попович|добрыня\s*никитич|илья\s*муромец|конь\s*юлий/i,
+    parts: [
+      { part: 12, pattern: /пуп\s*земли/i },
+      { part: 11, pattern: /конь\s*на\s*троне/i },
+      { part: 10, pattern: /конь\s*юлий\s*и\s*большие\s*скачки/i },
+      { part: 9, pattern: /наследница\s*престола/i },
+      { part: 8, pattern: /принцесса\s*египта/i },
+      { part: 7, pattern: /морской\s*царь/i },
+      { part: 6, pattern: /ход\s*кон[её]м/i },
+      { part: 5, pattern: /на\s*дальних\s*берегах/i },
+      { part: 4, pattern: /шамаханская\s*царица/i },
+      { part: 3, pattern: /соловей[\s-]*разбойник/i },
+      { part: 2, pattern: /змей\s*горыныч/i },
+      { part: 1, pattern: /тугарин\s*змей/i }
+    ]
+  },
+  // Форсаж / Fast and Furious
+  {
+    franchiseKeywords: /форсаж|fast\s*(?:&|and)\s*furious/i,
+    parts: [
+      { part: 8, pattern: /fate\s*of\s*the\s*furious/i },
+      { part: 5, pattern: /fast\s*five/i },
+      { part: 3, pattern: /токийский\s*дрифт|tokyo\s*drift/i },
+      { part: 2, pattern: /двойной\s*форсаж|2\s*fast/i }
+    ]
+  },
+  // Kingsman
+  {
+    franchiseKeywords: /kingsman|кингсман/i,
+    parts: [
+      { part: 3, pattern: /начало|the\s*king'?s\s*man/i },
+      { part: 2, pattern: /золотое\s*кольцо|golden\s*circle/i },
+      { part: 1, pattern: /секретная\s*служба|secret\s*service/i }
+    ]
+  },
+  // Судная ночь / The Purge
+  {
+    franchiseKeywords: /судная\s*ночь|the\s*purge/i,
+    parts: [
+      { part: 5, pattern: /навсегда|forever\s*purge/i },
+      { part: 4, pattern: /начало|first\s*purge/i },
+      { part: 3, pattern: /год\s*выборов|election\s*year/i },
+      { part: 2, pattern: /анархия|anarchy/i }
+    ]
+  },
   // Матрица / The Matrix
   {
     franchiseKeywords: /матрица|the\s*matrix/i,
@@ -509,6 +726,16 @@ const CANONICAL_FRANCHISES: FranchisePattern[] = [
       { part: 1, pattern: /в\s*поисках\s*утраченного\s*ковчега|raiders\s*of\s*the\s*lost\s*ark/i }
     ]
   },
+  // Безумный Макс / Mad Max
+  {
+    franchiseKeywords: /безумный\s*макс|mad\s*max|фуриоса|furiosa/i,
+    parts: [
+      { part: 5, pattern: /фуриоса|furiosa/i },
+      { part: 4, pattern: /дорога\s*ярости|fury\s*road/i },
+      { part: 3, pattern: /под\s*куполом\s*грома|beyond\s*thunderdome/i },
+      { part: 2, pattern: /воин\s*дороги|road\s*warrior/i }
+    ]
+  },
   // Ледниковый период / Ice Age
   {
     franchiseKeywords: /ледниковый\s*период|ice\s*age/i,
@@ -525,6 +752,29 @@ const CANONICAL_FRANCHISES: FranchisePattern[] = [
     parts: [
       { part: 4, pattern: /навсегда|forever\s*after/i },
       { part: 3, pattern: /третий|the\s*third/i }
+    ]
+  },
+  // Монстры на каникулах / Hotel Transylvania
+  {
+    franchiseKeywords: /монстры\s*на\s*каникулах|отель\s*трансильвания|hotel\s*transylvania/i,
+    parts: [
+      { part: 4, pattern: /трансформания|transformania/i },
+      { part: 3, pattern: /море\s*зов[её]т|summer\s*vacation/i }
+    ]
+  },
+  // Как приручить дракона / How to Train Your Dragon
+  {
+    franchiseKeywords: /как\s*приручить\s*дракона|how\s*to\s*train\s*your\s*dragon/i,
+    parts: [
+      { part: 3, pattern: /скрытый\s*мир|hidden\s*world/i }
+    ]
+  },
+  // Мадагаскар / Madagascar
+  {
+    franchiseKeywords: /мадагаскар|madagascar/i,
+    parts: [
+      { part: 3, pattern: /европ|europe/i },
+      { part: 2, pattern: /побег\s*в\s*африку|escape\s*2\s*africa/i }
     ]
   }
 ];

@@ -76,6 +76,15 @@ describe('метаданные релизов', () => {
     expect(extractPart('Гарри Поттер и Принц-полукровка / Harry Potter and the Half-Blood Prince (2009) BDRip')).toBe(6);
     expect(extractPart('Гарри Поттер и Дары Смерти: Часть 1 / Harry Potter and the Deathly Hallows: Part 1 (2010) BDRip')).toBe(7);
     expect(extractPart('Гарри Поттер и Дары Смерти: Часть 2 / Harry Potter and the Deathly Hallows: Part 2 (2011) BDRip')).toBe(8);
+    // Other canonical franchises
+    expect(extractPart('Властелин колец: Две крепости / The Lord of the Rings: The Two Towers (2002)')).toBe(2);
+    expect(extractPart('Властелин колец: Возвращение короля / The Return of the King (2003)')).toBe(3);
+    expect(extractPart('Пираты Карибского моря: Сундук мертвеца / Pirates of the Caribbean: Dead Man\'s Chest (2006)')).toBe(2);
+    expect(extractPart('Тор: Рагнарёк / Thor: Ragnarok (2017) BDRip')).toBe(3);
+    expect(extractPart('Тёмный рыцарь: Возрождение легенды / The Dark Knight Rises (2012)')).toBe(3);
+    expect(extractPart('Три богатыря и Шамаханская царица (2010)')).toBe(4);
+    expect(extractPart('Три богатыря и Пуп Земли (2023)')).toBe(12);
+    expect(extractPart('Фантастические твари: Тайны Дамблдора / Fantastic Beasts: The Secrets of Dumbledore (2022)')).toBe(3);
     expect(extractStudios('LostFilm, русская озвучка')).toContain('LostFilm');
     expect(extractStudios('Релиз: Кубик в кубе')).toContain('Кубик в кубе');
     expect(extractStudios('Перевод: Cinema Tone Production')).toContain('Cinema Tone Production');
