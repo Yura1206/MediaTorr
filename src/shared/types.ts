@@ -16,7 +16,6 @@ export interface TorrentResult {
   contentType: Exclude<ContentType, 'all'>;
   season?: number;
   seasons?: number[];
-  part?: number;
   poster?: string;
   resolution: Resolution;
   dynamicRange: DynamicRange;
@@ -110,7 +109,6 @@ export interface FilterState {
   resolutions: Resolution[];
   dynamicRanges: DynamicRange[];
   seasons: number[];
-  parts: number[];
   studios: string[];
   language: 'confirmed' | 'all';
   providers?: string[];

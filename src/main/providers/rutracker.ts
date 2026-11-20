@@ -2,7 +2,7 @@ import * as cheerio from 'cheerio';
 import type { RuTrackerAuth, TorrentResult } from '../../shared/types';
 import {
   correlateSeasonAndYear,
-  detectContentType, extractDynamicRange, extractPart, extractResolution, extractSeason, extractSeasons, extractStudios,
+  detectContentType, extractDynamicRange, extractResolution, extractSeason, extractSeasons, extractStudios,
   formatBytes, isVideoRelease, parseRussianDate, parseSizeBytes, relevanceFor, russianLanguageStatus, titleFromRelease
 } from '../lib/metadata';
 import { encodeWin1251, type Fetcher, fetchPage, ProviderError, type ProviderSearchOptions, type TorrentProvider } from './provider';
@@ -117,7 +117,6 @@ export class RutrackerProvider implements TorrentProvider {
         contentType,
         season: correlated.season,
         seasons: correlated.seasons,
-        part: contentType === 'movie' ? extractPart(rawTitle) : undefined,
         resolution: extractResolution(rawTitle, qualityAliases),
         dynamicRange: extractDynamicRange(rawTitle),
         studios,

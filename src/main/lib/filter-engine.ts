@@ -13,7 +13,6 @@ export const emptyFilters = (): FilterState => ({
   resolutions: [],
   dynamicRanges: [],
   seasons: [],
-  parts: [],
   studios: [],
   language: 'all',
   providers: [],
@@ -52,9 +51,6 @@ export function filterResults(results: TorrentResult[], filters: FilterState): T
       && contentTypeMatches
       && (!filters.years?.length || filters.years.some((y) => itemYears.includes(y)))
       && seasonMatches
-      && (!filters.parts.length
-        || (item.part !== undefined && filters.parts.includes(item.part))
-        || (filters.parts.includes(1) && item.part === undefined && item.contentType === 'movie'))
       && (!filters.studios.length || filters.studios.some((studio) => item.studios.includes(studio)))
       && (!filters.language || filters.language === 'all' || item.languageStatus === 'confirmed');
   });

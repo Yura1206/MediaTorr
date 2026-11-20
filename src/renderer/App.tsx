@@ -55,7 +55,7 @@ function extractCountry(rawTitle?: string): string | undefined {
 }
 
 function formatReleaseSubline(
-  item: { contentType: ContentType; year?: number; years?: number[]; season?: number; seasons?: number[]; part?: number },
+  item: { contentType: ContentType; year?: number; years?: number[]; season?: number; seasons?: number[] },
   activeYear?: number
 ): string {
   let typeWord = 'Фильм';
@@ -94,10 +94,6 @@ function formatReleaseSubline(
 
   if (displaySeason && (item.contentType === 'series' || item.contentType === 'reality')) {
     text += ` · Сезон ${displaySeason}`;
-  }
-
-  if (item.part) {
-    text += ` · Часть ${item.part}`;
   }
 
   return text;
@@ -480,15 +476,9 @@ export default function App() {
   const relevantResultsForYears = useMemo(() => {
     const activeSeasons = filters.seasons;
     const activeContentTypes = filters.contentTypes;
-    const activeParts = filters.parts;
     return results.filter((item) => {
       if (activeContentTypes && activeContentTypes.length > 0) {
         if (!activeContentTypes.includes(item.contentType as any)) return false;
-      }
-      if (activeParts && activeParts.length > 0) {
-        const p = activeParts[0];
-        const partMatches = (item.part !== undefined && item.part === p) || (p === 1 && item.part === undefined && item.contentType === 'movie');
-        if (!partMatches) return false;
       }
       if (activeSeasons && activeSeasons.length > 0) {
         const itemSeasons = item.seasons && item.seasons.length > 0 ? item.seasons : (item.season ? [item.season] : []);
@@ -498,7 +488,7 @@ export default function App() {
       if (filters.resolutions.length && !filters.resolutions.includes(item.resolution)) return false;
       return true;
     });
-  }, [results, filters.contentTypes, filters.parts, filters.seasons, filters.providers, filters.resolutions]);
+  }, [results, filters.contentTypes, filters.seasons, filters.providers, filters.resolutions]);
 
   const yearsList = useMemo(() => {
     return uniqueNumbers(
@@ -507,32 +497,13 @@ export default function App() {
     ).sort((a, b) => b - a);
   }, [relevantResultsForYears]);
 
-  const partsList = useMemo(() => {
-    const movieResults = results.filter((item) => {
-      if (item.contentType !== 'movie') return false;
-      if (filters.contentTypes && filters.contentTypes.length > 0) {
-        if (!filters.contentTypes.includes('movie')) return false;
-      }
-      if (filters.providers?.length && !filters.providers.includes(item.providerId)) return false;
-      if (filters.resolutions.length && !filters.resolutions.includes(item.resolution)) return false;
-      return true;
-    });
-    const rawParts = uniqueNumbers(movieResults.map((item) => item.part));
-    const hasSequels = rawParts.some((p) => p >= 2);
-    const hasUnspecifiedMovies = movieResults.some((item) => item.part === undefined);
-    const parts = (hasSequels && hasUnspecifiedMovies && !rawParts.includes(1))
-      ? [1, ...rawParts].sort((a, b) => a - b)
-      : rawParts.sort((a, b) => a - b);
-    return parts;
-  }, [results, filters.contentTypes, filters.providers, filters.resolutions]);
-
   useEffect(() => {
     if (!hasSeriesInActiveView && (filters.seasons?.length ?? 0) > 0) {
       updateFilter('seasons', []);
     }
   }, [hasSeriesInActiveView, filters.seasons]);
 
-  // Если выбранный ранее год не входит в список доступных для этой части, сбрасываем год в "Все"
+  // Если выбранный ранее год не входит в список доступных, сбрасываем год в "Все"
   useEffect(() => {
     if (filters.years?.length && yearsList.length > 0) {
       if (!filters.years.some((y) => yearsList.includes(y))) {
@@ -546,10 +517,9 @@ export default function App() {
   const facets = useMemo(() => {
     return {
       seasons: seasonsList,
-      parts: partsList,
       years: yearsList
     };
-  }, [seasonsList, partsList, yearsList]);
+  }, [seasonsList, yearsList]);
 
   const availableProviders = useMemo(() => {
     const map = new Map<string, string>();
@@ -1241,12 +1211,7 @@ export default function App() {
               <YearDropdown
                 years={facets.years}
                 activeYear={filters.years?.[0]}
-                onSelect={(year) => {
-                  updateFilter('years', year ? [year] : []);
-                  if (year) {
-                    updateFilter('parts', []);
-                  }
-                }}
+                onSelect={(year) => updateFilter('years', year ? [year] : [])}
               />
             )}
             {facets.seasons.length > 0 && (
@@ -1254,13 +1219,6 @@ export default function App() {
                 seasons={facets.seasons}
                 activeSeason={filters.seasons?.[0]}
                 onSelect={(season) => updateFilter('seasons', season ? [season] : [])}
-              />
-            )}
-            {facets.parts.length > 0 && (!filters.years || filters.years.length === 0) && (
-              <PartDropdown
-                parts={facets.parts}
-                activePart={filters.parts?.[0]}
-                onSelect={(part) => updateFilter('parts', part !== undefined ? [part] : [])}
               />
             )}
           </div>
@@ -1693,82 +1651,6 @@ function SeasonDropdown({
   );
 }
 
-function PartDropdown({
-  parts,
-  activePart,
-  onSelect
-}: {
-  parts: number[];
-  activePart?: number;
-  onSelect(part?: number): void;
-}) {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open]);
-
-  return (
-    <div className="year-dropdown-wrap" ref={containerRef}>
-      <span className="filter-label">Часть</span>
-      <button
-        type="button"
-        className={`chip dropdown-trigger ${activePart ? 'active' : ''}`}
-        onClick={() => setOpen((prev) => !prev)}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        title="Выбрать часть из выпадающего списка"
-      >
-        <span>{activePart ? `Часть ${activePart}` : 'Все'}</span>
-        <span className="dropdown-arrow">{open ? '▲' : '▼'}</span>
-      </button>
-
-      {open && (
-        <div className="year-dropdown-menu" role="listbox">
-          <button
-            type="button"
-            className={`year-dropdown-item ${!activePart ? 'selected' : ''}`}
-            onClick={() => {
-              onSelect(undefined);
-              setOpen(false);
-            }}
-          >
-            Все части
-          </button>
-          {parts.map((p) => (
-            <button
-              key={p}
-              type="button"
-              className={`year-dropdown-item ${activePart === p ? 'selected' : ''}`}
-              onClick={() => {
-                onSelect(activePart === p ? undefined : p);
-                setOpen(false);
-              }}
-            >
-              Часть {p}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function ProviderDropdown({
   providers,
   activeProvider,
@@ -1868,8 +1750,7 @@ function ActiveFilters({
     ['dynamicRanges', filters.dynamicRanges.map((range) => rangeLabels[range]).join(', ')],
     ['providers', (filters.providers ?? []).map((p) => providerLabels[p] || p).join(', ')],
     ['years', (filters.years ?? []).map((y) => String(y)).join(', ')],
-    ['seasons', filters.seasons.map((season) => `Сезон ${season}`).join(', ')],
-    ['parts', filters.parts.map((part) => `Часть ${part}`).join(', ')]
+    ['seasons', filters.seasons.map((season) => `Сезон ${season}`).join(', ')]
   ].filter(([, label]) => label) as Array<[keyof FilterState, string]>;
   if (!current.length) return null;
   return <div className="active-filters"><span>Активные фильтры:</span>{current.map(([key, label]) => <button type="button" key={key} onClick={() => onClear(key)}>{label} <b>×</b></button>)}<button className="reset" type="button" onClick={onReset}>Сбросить все</button></div>;

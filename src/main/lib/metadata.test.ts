@@ -4,13 +4,13 @@ import { emptyFilters, filterResults, sortResults } from './filter-engine';
 import {
   cleanAndDeduplicateVoices,
   correlateSeasonAndYear,
-  detectContentType, exactTitleMatches, extractDnFromMagnet, extractDynamicRange, extractPart, extractResolution,
+  detectContentType, exactTitleMatches, extractDnFromMagnet, extractDynamicRange, extractResolution,
   extractSeason, extractSeasons, extractStudios, isVideoRelease, normalTitleMatches, parseSizeBytes, parseTopicHtml,
   parseTrackerVoiceTags, russianLanguageStatus, titleFromRelease
 } from './metadata';
 
 const base = (override: Partial<TorrentResult> = {}): TorrentResult => ({
-  id: 'rutor:1', providerId: 'rutor', providerName: 'RuTor', rawTitle: 'Интерстеллар / Interstellar (2014) 1080p HDR DUB [Мосфильм]', title: 'Интерстеллар', alternativeTitles: ['Interstellar'], year: 2014, contentType: 'movie', season: undefined, part: undefined, resolution: '1080p', dynamicRange: 'hdr', studios: ['Мосфильм'], languageStatus: 'confirmed', sizeBytes: 10 * 1024 ** 3, sizeLabel: '10 ГБ', fileCount: undefined, seeds: 40, leeches: 2, publishedAt: '2025-01-01T00:00:00.000Z', updatedAt: undefined, pageUrl: 'https://example.org/torrent/1', relevance: 1000, ...override
+  id: 'rutor:1', providerId: 'rutor', providerName: 'RuTor', rawTitle: 'Интерстеллар / Interstellar (2014) 1080p HDR DUB [Мосфильм]', title: 'Интерстеллар', alternativeTitles: ['Interstellar'], year: 2014, contentType: 'movie', season: undefined, resolution: '1080p', dynamicRange: 'hdr', studios: ['Мосфильм'], languageStatus: 'confirmed', sizeBytes: 10 * 1024 ** 3, sizeLabel: '10 ГБ', fileCount: undefined, seeds: 40, leeches: 2, publishedAt: '2025-01-01T00:00:00.000Z', updatedAt: undefined, pageUrl: 'https://example.org/torrent/1', relevance: 1000, ...override
 });
 
 describe('метаданные релизов', () => {
@@ -58,39 +58,6 @@ describe('метаданные релизов', () => {
     expect(extractSeasons('Звёзды в джунглях (сезон 1-14 серии)')).toEqual([1]);
     expect(extractSeasons('Звёзды в джунглях [сезон 1-14 выпуск]')).toEqual([1]);
     expect(extractSeasons('Звёзды в джунглях [1-3 сезоны]')).toEqual([1, 2, 3]);
-    expect(extractPart('Дюна: Часть 2')).toBe(2);
-    expect(extractPart('Кошмар на улице Вязов 3: Воины сна / A Nightmare on Elm Street 3: Dream Warriors (1987) HDRip-AVC')).toBe(3);
-    expect(extractPart('Кошмар на улице Вязов 7: Новый Кошмар / New Nightmare (1994) HDRip-AVC')).toBe(7);
-    expect(extractPart('Рокки IV / Rocky IV (1985) BDRip')).toBe(4);
-    expect(extractPart('Пила II / Saw II (2005) BDRip')).toBe(2);
-    expect(extractPart('Терминатор 2: Судный день / Terminator 2: Judgment Day (1991) BDRip')).toBe(2);
-    expect(extractPart('Джон Уик 4 / John Wick: Chapter 4')).toBe(4);
-    expect(extractPart('Кошмар на улице Вязов / A Nightmare on Elm Street (1984) HDRip-AVC')).toBeUndefined();
-    expect(extractPart('Викинги [3 сезон] (2015)')).toBeUndefined();
-    // Harry Potter 1-8 canonical franchise parts
-    expect(extractPart('Гарри Поттер и философский камень / Harry Potter and the Sorcerer\'s Stone (2001) BDRip')).toBe(1);
-    expect(extractPart('Гарри Поттер и Тайная комната / Harry Potter and the Chamber of Secrets (2002) BDRip')).toBe(2);
-    expect(extractPart('Гарри Поттер и узник Азкабана / Harry Potter and the Prisoner of Azkaban (2004) BDRip')).toBe(3);
-    expect(extractPart('Гарри Поттер и Кубок огня / Harry Potter and the Goblet of Fire (2005) BDRip')).toBe(4);
-    expect(extractPart('Гарри Поттер и Орден Феникса / Harry Potter and the Order of the Phoenix (2007) BDRip')).toBe(5);
-    expect(extractPart('Гарри Поттер и Принц-полукровка / Harry Potter and the Half-Blood Prince (2009) BDRip')).toBe(6);
-    expect(extractPart('Гарри Поттер и Дары Смерти: Часть 1 / Harry Potter and the Deathly Hallows: Part 1 (2010) BDRip')).toBe(7);
-    expect(extractPart('Гарри Поттер и Дары Смерти: Часть 2 / Harry Potter and the Deathly Hallows: Part 2 (2011) BDRip')).toBe(8);
-    // Other canonical franchises
-    expect(extractPart('Властелин колец: Две крепости / The Lord of the Rings: The Two Towers (2002)')).toBe(2);
-    expect(extractPart('Властелин колец: Возвращение короля / The Return of the King (2003)')).toBe(3);
-    expect(extractPart('Властелин колец (2001) BDRip 1080p')).toBe(1);
-    expect(extractPart('Властелин колец (2002) Remux')).toBe(2);
-    expect(extractPart('Властелин колец (2003) 2160p')).toBe(3);
-    expect(extractPart('Пираты Карибского моря: Сундук мертвеца / Pirates of the Caribbean: Dead Man\'s Chest (2006)')).toBe(2);
-    expect(extractPart('Тор: Рагнарёк / Thor: Ragnarok (2017) BDRip')).toBe(3);
-    expect(extractPart('Тёмный рыцарь: Возрождение легенды / The Dark Knight Rises (2012)')).toBe(3);
-    expect(extractPart('Три богатыря и Шамаханская царица (2010)')).toBe(4);
-    expect(extractPart('Три богатыря и Пуп Земли (2023)')).toBe(12);
-    expect(extractPart('Фантастические твари: Тайны Дамблдора / Fantastic Beasts: The Secrets of Dumbledore (2022)')).toBe(3);
-    // Spinoff series should NEVER be parsed as franchise part
-    expect(extractPart('Властелин колец: Кольца власти / The Lord of the Rings: The Rings of Power / Сезон 1 (серии 1-8 из 8) (2022)')).toBeUndefined();
-    expect(extractPart('Властелин колец: Кольца власти / Сезон 2 [01-08 из 08] (2024)')).toBeUndefined();
     expect(extractStudios('LostFilm, русская озвучка')).toContain('LostFilm');
     expect(extractStudios('Релиз: Кубик в кубе')).toContain('Кубик в кубе');
     expect(extractStudios('Перевод: Cinema Tone Production')).toContain('Cinema Tone Production');

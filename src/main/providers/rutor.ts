@@ -3,7 +3,7 @@ import type { TorrentResult } from '../../shared/types';
 import {
   cleanAndDeduplicateVoices,
   correlateSeasonAndYear,
-  detectContentType, extractDynamicRange, extractPart, extractResolution, extractSeason, extractSeasons, extractStudios,
+  detectContentType, extractDynamicRange, extractResolution, extractSeason, extractSeasons, extractStudios,
   formatBytes, isVideoRelease, parseRussianDate, parseSizeBytes, parseTopicHtml, relevanceFor, russianLanguageStatus, titleFromRelease
 } from '../lib/metadata';
 import { fetchPage, mapConcurrent, ProviderError, type ProviderSearchOptions, type TorrentProvider } from './provider';
@@ -74,7 +74,6 @@ export class RutorProvider implements TorrentProvider {
         contentType,
         season: correlated.season,
         seasons: correlated.seasons,
-        part: contentType === 'movie' ? extractPart(rawTitle) : undefined,
         resolution: extractResolution(rawTitle, qualityAliases),
         dynamicRange: extractDynamicRange(rawTitle),
         studios,
