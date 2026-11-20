@@ -564,6 +564,7 @@ export default function App() {
     setPage(0);
     setStates([]);
     try {
+      void window.torrentApi.resolvePoster?.(clean).catch(() => {});
       const response = await window.torrentApi.search({ requestId: id, query: clean, exact, contentType, page: 0 });
       if (requestId.current !== id || response.cancelled) return;
       const validResults = response.results.filter((item) => (item.seeds ?? 0) >= 1);

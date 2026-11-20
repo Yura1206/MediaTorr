@@ -248,7 +248,7 @@ describe('PosterService extraction', () => {
     expect(poster).toBeDefined();
     expect(poster).not.toContain('vikingi-1958');
     expect(poster).not.toContain('vikingi-2014');
-    expect(poster).toContain('1de3R902B5EEMmohBQsExd5V87Y');
+    expect(poster).toMatch(/1de3R902B5EEMmohBQsExd5V87Y|682255/);
   });
 
   it('resolves TV series ratings for Vikings (2014 season) without getting confused with 2014 movie', async () => {

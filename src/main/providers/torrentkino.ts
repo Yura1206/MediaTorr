@@ -233,6 +233,7 @@ export class TorrentKinoProvider implements TorrentProvider {
             rawTitle,
             title,
             alternativeTitles: film.originalTitle ? [film.originalTitle] : [],
+            poster: `https://torrentkino.org/images/posters/${film.slug}.webp`,
             year: correlated.year,
             years: correlated.years,
             contentType: isSeries ? 'series' : 'movie',

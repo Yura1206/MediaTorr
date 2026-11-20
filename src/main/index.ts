@@ -761,7 +761,7 @@ app.whenReady().then(async () => {
       () => (url: string, init?: RequestInit) => rutrackerSession.fetch(url, init),
       (url: string, signal?: AbortSignal) => fetchRuTrackerPage(url, signal)
     )
-  ], () => storage.settings, (query) => { void storage.addHistory(query); }, (title, year, pageUrl, contentType) => posterService.resolvePoster(title, year, pageUrl, contentType));
+  ], () => storage.settings, (query) => { void storage.addHistory(query); });
 
   registerIpc();
   await createWindow();
