@@ -50,5 +50,11 @@ describe('whisper-service query autocorrection rules', () => {
   it('autoCorrectTitle fixes compound split titles like Гангстер Ленд to Гангстерленд', async () => {
     const res = await autoCorrectTitle('Гангстер Ленд');
     expect(res).toBe('Гангстерленд');
+
+    const res2 = await autoCorrectTitle('ганстер ленд');
+    expect(res2).toBe('Гангстерленд');
+
+    const res3 = await autoCorrectTitle('гангстерлэнд');
+    expect(res3).toBe('Гангстерленд');
   });
 });

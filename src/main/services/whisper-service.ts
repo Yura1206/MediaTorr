@@ -36,23 +36,27 @@ async function getTranscriber() {
 
 function normalizeSpeechResult(text: string): string {
   let cleaned = text.trim();
-  // Phonetic & common speech-to-text corrections for cinema titles
-  cleaned = cleaned.replace(/\bгарри\s+потер\b/gi, 'Гарри Поттер');
-  cleaned = cleaned.replace(/\bпринци?полу[\s-]*кровка\b/gi, 'Принц-полукровка');
-  cleaned = cleaned.replace(/\bпринц\s+полукровка\b/gi, 'Принц-полукровка');
-  cleaned = cleaned.replace(/\bвластелин\s+колец\b/gi, 'Властелин колец');
-  cleaned = cleaned.replace(/\bигра\s+престолов\b/gi, 'Игра престолов');
-  cleaned = cleaned.replace(/\bзвездные\s+войны\b/gi, 'Звёздные войны');
-  cleaned = cleaned.replace(/\bво\s+все\s+тяжкие\b/gi, 'Во все тяжкие');
-  cleaned = cleaned.replace(/\bгангстер[\s-]+л[еэ]нд\b/gi, 'Гангстерленд');
-  cleaned = cleaned.replace(/\bчеловек[\s-]+паук\b/gi, 'Человек-паук');
-  cleaned = cleaned.replace(/\bла[\s-]+ла[\s-]+л[еэ]нд\b/gi, 'Ла-Ла Ленд');
-  cleaned = cleaned.replace(/\bдэд[\s-]*пул\b/gi, 'Дэдпул');
-  cleaned = cleaned.replace(/\bдед[\s-]*пул\b/gi, 'Дэдпул');
-  cleaned = cleaned.replace(/\bаква[\s-]*мен\b/gi, 'Аквамен');
-  cleaned = cleaned.replace(/\bбэт[\s-]*мен\b/gi, 'Бэтмен');
-  cleaned = cleaned.replace(/\bспайдер[\s-]*мен\b/gi, 'Спайдермен');
-  cleaned = cleaned.replace(/\bсаша[\s-]+таня\b/gi, 'СашаТаня');
+  // Phonetic & common speech-to-text corrections for cinema titles using Unicode word boundaries
+  const phoneticReplacements: Array<[RegExp, string]> = [
+    [/(?<!\p{L})гарри\s+потер(?!\p{L})/giu, 'Гарри Поттер'],
+    [/(?<!\p{L})принци?полу[\s-]*кровка(?!\p{L})/giu, 'Принц-полукровка'],
+    [/(?<!\p{L})принц\s+полукровка(?!\p{L})/giu, 'Принц-полукровка'],
+    [/(?<!\p{L})властелин\s+колец(?!\p{L})/giu, 'Властелин колец'],
+    [/(?<!\p{L})игра\s+престолов(?!\p{L})/giu, 'Игра престолов'],
+    [/(?<!\p{L})звездные\s+войны(?!\p{L})/giu, 'Звёздные войны'],
+    [/(?<!\p{L})во\s+все\s+тяжкие(?!\p{L})/giu, 'Во все тяжкие'],
+    [/(?<!\p{L})(?:ган[г]?стер[\s-]*л[еэ]нд|gangster[\s-]*land)(?!\p{L})/giu, 'Гангстерленд'],
+    [/(?<!\p{L})человек[\s-]+паук(?!\p{L})/giu, 'Человек-паук'],
+    [/(?<!\p{L})ла[\s-]+ла[\s-]+л[еэ]нд(?!\p{L})/giu, 'Ла-Ла Ленд'],
+    [/(?<!\p{L})д[еэ]д[\s-]*пул(?!\p{L})/giu, 'Дэдпул'],
+    [/(?<!\p{L})аква[\s-]*мен(?!\p{L})/giu, 'Аквамен'],
+    [/(?<!\p{L})бэт[\s-]*мен(?!\p{L})/giu, 'Бэтмен'],
+    [/(?<!\p{L})спайдер[\s-]*мен(?!\p{L})/giu, 'Спайдермен'],
+    [/(?<!\p{L})саша[\s-]+таня(?!\p{L})/giu, 'СашаТаня']
+  ];
+  for (const [pattern, replacement] of phoneticReplacements) {
+    cleaned = cleaned.replace(pattern, replacement);
+  }
 
   // Strip punctuation at edges
   cleaned = cleaned.replace(/^[.,!?:;\-–—\s]+|[.,!?:;\-–—\s]+$/g, '').trim();
@@ -170,44 +174,37 @@ export function hasActualCorrection(original: string, candidate: string): boolea
 
 export async function autoCorrectTitle(text: string): Promise<string> {
   if (!text || text.trim().length < 2) return text;
+  const phoneticallyNormalized = normalizeSpeechResult(text.trim());
+  if (phoneticallyNormalized.toLowerCase() !== text.trim().toLowerCase() && hasActualCorrection(text.trim(), phoneticallyNormalized)) {
+    return phoneticallyNormalized;
+  }
   const original = text.trim();
 
   // 1. Yandex Speller: check dictionary spelling for typos
-  let spellerConfirmedValid = false;
   try {
     const url = 'https://speller.yandex.net/services/spellservice.json/checkText?lang=ru,en&text=' + encodeURIComponent(original);
     const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
     if (res.ok) {
       const items = await res.json() as Array<{ word: string; s: string[] }>;
-      if (Array.isArray(items)) {
-        if (items.length === 0) {
-          spellerConfirmedValid = true;
-        } else {
-          let corrected = original;
-          for (const item of items) {
-            if (item.word && item.s && item.s[0]) {
-              const regex = new RegExp(`\\b${item.word}\\b`, 'gi');
-              corrected = corrected.replace(regex, item.s[0]);
-            }
+      if (Array.isArray(items) && items.length > 0) {
+        let corrected = original;
+        for (const item of items) {
+          if (item.word && item.s && item.s[0]) {
+            const regex = new RegExp(`(?<!\\p{L})${item.word}(?!\\p{L})`, 'giu');
+            corrected = corrected.replace(regex, item.s[0]);
           }
-          corrected = corrected.replace(/^[.,!?:;\-–—\s]+|[.,!?:;\-–—\s]+$/g, '').trim();
-          if (corrected.length > 0) {
-            corrected = corrected.charAt(0).toUpperCase() + corrected.slice(1);
-          }
-          if (hasActualCorrection(original, corrected)) {
-            return corrected;
-          }
+        }
+        corrected = normalizeSpeechResult(corrected.replace(/^[.,!?:;\-–—\s]+|[.,!?:;\-–—\s]+$/g, '').trim());
+        if (corrected.length > 0) {
+          corrected = corrected.charAt(0).toUpperCase() + corrected.slice(1);
+        }
+        if (hasActualCorrection(original, corrected)) {
+          return corrected;
         }
       }
     }
   } catch {
     // ignore network timeout
-  }
-
-  // Если словарь Яндекса подтвердил, что слово написано без единой ошибки,
-  // не заменять его на автодополнения из Google
-  if (spellerConfirmedValid && !original.includes(' ')) {
-    return original;
   }
 
   // 2. Google Suggest: check if common search queries provide typo/compound corrections
@@ -279,7 +276,7 @@ export async function transcribeAudio(
       task: 'transcribe',
       chunk_length_s: 30,
       stride_length_s: 5,
-      prompt: 'Поиск фильмов и сериалов: Гарри Поттер и Принц-полукровка, Властелин колец, Игра престолов, фильмы, сезоны.'
+      prompt: 'Поиск фильмов и сериалов: Гангстерленд, Гарри Поттер и Принц-полукровка, Властелин колец, Игра престолов, фильмы, сезоны.'
     });
 
     const raw = typeof result?.text === 'string' ? result.text : '';
