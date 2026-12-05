@@ -2,7 +2,7 @@
 
 [![Версия](https://img.shields.io/badge/Версия-v1.3.0-blue.svg)](https://github.com/Yura1206/MediaTorr/releases)
 [![Платформа](https://img.shields.io/badge/Платформа-Windows%2010%20%7C%2011%20(64--bit)-0078D6.svg)](https://github.com/Yura1206/MediaTorr/releases)
-[![VirusTotal](https://img.shields.io/badge/VirusTotal-0%20угроз%20%7C%2061%20антивирус-brightgreen.svg)](https://www.virustotal.com/gui/file/ee996ef956294420dc6c00ecaef848856b868678e3f2f5b57d6184564bd43b4d)
+[![VirusTotal](https://img.shields.io/badge/VirusTotal-проверка%20ожидается-lightgrey.svg)](https://www.virustotal.com/gui/file/3F467320AA2641DD3C55CA9963A33C01A703C42216AF7CB90142C36D1A7F574B)
 [![Лицензия](https://img.shields.io/badge/Лицензия-MIT-yellow.svg)](LICENSE)
 
 **MediaTorr** — настольное приложение для поиска фильмов, сериалов и шоу по RuTracker, RuTor, NNM-Club, MegaPeer и TorrentKino. Оно объединяет результаты, постеры и рейтинги в одном интерфейсе и поддерживает просмотр через TorrServer.
@@ -18,7 +18,7 @@
 
 ## Проверка VirusTotal
 
-Текущая portable-сборка проверена 61 антивирусным движком: **0 угроз**. [Открыть отчёт VirusTotal](https://www.virustotal.com/gui/file/ee996ef956294420dc6c00ecaef848856b868678e3f2f5b57d6184564bd43b4d).
+Отчёт для v1.3.0 будет добавлен после проверки новой portable-сборки.
 
 > При первом запуске Windows может показать предупреждение SmartScreen, поскольку приложение не подписано коммерческим сертификатом. Нажмите **Подробнее → Выполнить в любом случае**, если доверяете файлу.
 
