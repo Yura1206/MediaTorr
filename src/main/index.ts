@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, safeStorage, session, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as cheerio from 'cheerio';
@@ -11,11 +11,11 @@ import { NnmClubProvider } from './providers/nnmclub';
 import { MegapeerProvider } from './providers/megapeer';
 import { TorrentKinoProvider } from './providers/torrentkino';
 import { RutrackerProvider } from './providers/rutracker';
-import { APP_USER_AGENT, DEFAULT_BACKUP_WORKER_URL, DEFAULT_CLOUDFLARE_WORKER_URL, fetchPage, getGatewayConfig, isKnownBlockedTracker, mapConcurrent, ProviderError } from './providers/provider';
+import { APP_USER_AGENT, DEFAULT_BACKUP_WORKER_URL, DEFAULT_CLOUDFLARE_WORKER_URL, fetchPage, fetchViaGatewayCascade, getGatewayConfig, isKnownBlockedTracker, mapConcurrent, ProviderError } from './providers/provider';
 import { cleanAndDeduplicateVoices, parseTopicHtml } from './lib/metadata';
 import { parseAndNormalizeRuTrackerCookies } from './lib/cookies';
 import { autoCorrectTitle, transcribeAudio } from './services/whisper-service';
-import type { AppSettings, GatewayTestResult, SearchRequest, TorrentResult } from '../shared/types';
+import type { AppSettings, GatewayTestResult, RuTrackerGatewayAuthRequest, RuTrackerGatewayAuthResponse, SearchRequest, TorrentResult } from '../shared/types';
 
 app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 // Отключаем MediaRouter и mDNS обнаружение локальных устройств (Chromecast/DIAL),
@@ -31,8 +31,13 @@ if (!gotTheLock) {
 let mainWindow: BrowserWindow | undefined;
 let storage: LocalStorage;
 let engine: SearchEngine;
+let isTerminating = false;
 
 function terminateApp(): void {
+  if (isTerminating) return;
+  isTerminating = true;
+  appDetector.stopManagedTorrServer();
+
   if (ruTrackerWorker && !ruTrackerWorker.isDestroyed()) {
     try {
       ruTrackerWorker.destroy();
@@ -76,7 +81,7 @@ async function createWindow(): Promise<void> {
     minHeight: 680,
     backgroundColor: '#0e0e0e',
     show: false,
-    title: 'Поисковик торрентов',
+    title: 'MediaTorr',
     icon: path.join(__dirname, '../../build/icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -146,21 +151,53 @@ function registerIpc(): void {
   ipcMain.handle('magnet:resolve', async (_event, pageUrl: string) => resolveMagnetFromPage(pageUrl));
   ipcMain.handle('topic:resolveDetails', async (_event, pageUrl: string) => resolveTopicDetails(pageUrl));
   ipcMain.handle('torrent:download', (_event, url: string, title: string) => downloadTorrent(url, title));
+  ipcMain.handle('torrent:openFile', async (_event, filePath: string) => {
+    if (typeof filePath !== 'string' || path.extname(filePath).toLowerCase() !== '.torrent') {
+      return { ok: false, error: 'Можно открыть только файл .torrent.' };
+    }
+    const error = await shell.openPath(filePath);
+    return error ? { ok: false, error } : { ok: true };
+  });
 
-  ipcMain.handle('rutracker:loginWindow', () => openRuTrackerLoginWindow());
-  ipcMain.handle('rutracker:saveAuth', (_event, auth: { cookie?: string; username?: string }) => saveRuTrackerAuth(auth));
+  ipcMain.handle('rutracker:gatewayAuth', (_event, request: RuTrackerGatewayAuthRequest) => requestRuTrackerGatewayAuth(request));
+  ipcMain.handle('rutracker:saveAuth', (_event, auth: { cookie?: string; username?: string; userAgent?: string }) => saveRuTrackerAuth(auth));
   ipcMain.handle('rutracker:clearAuth', () => clearRuTrackerAuth());
+  ipcMain.handle('rutracker:credentials:get', () => {
+    const saved = storage.rutrackerCredentials;
+    if (!saved || !safeStorage.isEncryptionAvailable()) return { remember: false };
+    try {
+      return { remember: true, username: saved.username, password: safeStorage.decryptString(Buffer.from(saved.encryptedPassword, 'base64')) };
+    } catch {
+      return { remember: false };
+    }
+  });
+  ipcMain.handle('rutracker:credentials:save', async (_event, credentials: { remember: boolean; username?: string; password?: string }) => {
+    if (!credentials?.remember) {
+      await storage.saveRuTrackerCredentials(undefined);
+      return { ok: true };
+    }
+    if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Защищённое хранение пароля недоступно в этой системе.' };
+    if (!credentials.username?.trim() || !credentials.password) return { ok: false, error: 'Для сохранения укажите логин и пароль.' };
+    try {
+      const encryptedPassword = safeStorage.encryptString(credentials.password).toString('base64');
+      await storage.saveRuTrackerCredentials({ username: credentials.username.trim(), encryptedPassword });
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Не удалось безопасно сохранить пароль.' };
+    }
+  });
   ipcMain.handle('clipboard:read', () => clipboard.readText());
 
   ipcMain.handle('magnet:getApps', async () => appDetector.detectApps());
-  ipcMain.handle('magnet:openWith', async (_event, magnet: string, appId: string, title?: string, saveAsDefault?: boolean) => {
+  ipcMain.handle('magnet:getTorrentFiles', async (_event, magnet: string, title?: string) => appDetector.getTorrentFiles(magnet, title));
+  ipcMain.handle('magnet:openWith', async (_event, magnet: string, appId: string, title?: string, saveAsDefault?: boolean, series?: boolean, fileIndex?: number) => {
     if (saveAsDefault && appId) {
       await storage.saveSettings({ ...storage.settings, magnetAction: appId });
     }
-    return appDetector.openMagnetWith(magnet, appId, title);
+    return appDetector.openMagnetWith(magnet, appId, title, series, fileIndex);
   });
   posterService.setRuTrackerPageLoader((url: string, signal?: AbortSignal) =>
-    fetchRuTrackerPage(url, signal, 8000)
+    fetchRuTrackerPage(url, signal, 30000)
   );
   ipcMain.handle('poster:resolve', async (_event, title: string, year?: number, pageUrl?: string, contentType?: string) =>
     posterService.resolvePoster(title, year, pageUrl, contentType)
@@ -244,6 +281,35 @@ function registerIpc(): void {
   });
 }
 
+function isCloudflareCookieName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return lower === 'cf_clearance' || lower === '__cf_bm' || lower.startsWith('cf_chl');
+}
+
+function stripCloudflareCookies(cookieStr: string): string {
+  return cookieStr
+    .split(';')
+    .map((p) => p.trim())
+    .filter((p) => {
+      const eqIdx = p.indexOf('=');
+      if (eqIdx <= 0) return false;
+      const name = p.slice(0, eqIdx).trim();
+      return !isCloudflareCookieName(name);
+    })
+    .join('; ');
+}
+
+let ruTrackerSessionConfigured = false;
+
+function getConfiguredRuTrackerSession(): Electron.Session {
+  const sess = session.fromPartition('persist:rutracker');
+  if (!ruTrackerSessionConfigured) {
+    ruTrackerSessionConfigured = true;
+    sess.setUserAgent(APP_USER_AGENT);
+  }
+  return sess;
+}
+
 async function syncRuTrackerCookies(cookieStr: string, sess: Electron.Session): Promise<void> {
   const { cookieHeader } = parseAndNormalizeRuTrackerCookies(cookieStr);
   const pairs = cookieHeader.split(';').map((p) => p.trim()).filter(Boolean);
@@ -253,6 +319,9 @@ async function syncRuTrackerCookies(cookieStr: string, sess: Electron.Session): 
     if (eqIdx > 0) {
       const name = pair.slice(0, eqIdx).trim();
       const value = pair.slice(eqIdx + 1).trim();
+      if (isCloudflareCookieName(name)) {
+        continue;
+      }
       for (const d of ['rutracker.org', 'rutracker.net', 'rutracker.nl']) {
         try {
           await sess.cookies.set({
@@ -314,104 +383,29 @@ function getSignalError(signal?: AbortSignal): Error {
 async function fetchRuTrackerPage(
   url: string,
   signal?: AbortSignal,
-  timeoutMs = 12000
+  timeoutMs = 30000
 ): Promise<string> {
   return runInRuTrackerQueue(async () => {
     if (signal?.aborted) throw getSignalError(signal);
-    const rutrackerSession = session.fromPartition('persist:rutracker');
-    if (storage.rutrackerAuth?.cookie) {
-      await syncRuTrackerCookies(storage.rutrackerAuth.cookie, rutrackerSession);
-    }
-
-    const win = getRuTrackerWorker(rutrackerSession);
-    const start = Date.now();
-
-    try {
-      if (win.webContents.isLoading()) {
-        win.webContents.stop();
-      }
-    } catch {}
-
-    let timedOut = false;
-    let abortListener: (() => void) | undefined;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      const timer = setTimeout(() => {
-        timedOut = true;
-        try { win.webContents.stop(); } catch {}
-        reject(new ProviderError('RuTracker timeout', 'Время ожидания ответа RuTracker истекло'));
-      }, timeoutMs);
-
-      if (signal) {
-        abortListener = () => {
-          clearTimeout(timer);
-          try { win.webContents.stop(); } catch {}
-          reject(getSignalError(signal));
-        };
-        signal.addEventListener('abort', abortListener, { once: true });
-      }
-    });
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+    const auth = storage.rutrackerAuth;
+    const headers: Record<string, string> = {
+      'User-Agent': auth?.userAgent || APP_USER_AGENT,
+      Referer: `${new URL(url).origin}/forum/tracker.php`
+    };
+    if (auth?.cookie) headers.Cookie = auth.cookie;
 
     try {
-      const loadPromise = win.loadURL(url).catch((err: any) => {
-        if (err?.code !== 'ERR_ABORTED') {
-          throw err;
-        }
-      });
-      await Promise.race([loadPromise, timeoutPromise]);
-    } catch (err: any) {
-      if (timedOut) throw new ProviderError('RuTracker timeout', 'Время ожидания ответа RuTracker истекло');
+      return await fetchViaGatewayCascade(url, { encoding: 'win1251', headers }, requestSignal);
+    } catch (error) {
       if (signal?.aborted) throw getSignalError(signal);
-      const currentUrl = win.webContents.getURL();
-      if (!currentUrl || currentUrl === 'about:blank') {
-        throw new ProviderError(err?.message || 'Load failed', 'Не удалось загрузить страницу RuTracker');
-      }
-    } finally {
-      if (signal && abortListener) {
-        signal.removeEventListener('abort', abortListener);
-      }
-    }
-
-    while (Date.now() - start < timeoutMs) {
-      if (signal?.aborted) throw getSignalError(signal);
-      const title = win.getTitle();
-      const isChallenging =
-        title.toLowerCase().includes('момент') ||
-        title.toLowerCase().includes('moment') ||
-        title.toLowerCase().includes('cloudflare');
-      if (!isChallenging) {
-        try {
-          const cookies = await rutrackerSession.cookies.get({});
-          const cookieString = cookies
-            .filter((c) => (c.domain || '').includes('rutracker'))
-            .map((c) => `${c.name}=${c.value}`)
-            .join('; ');
-          if (cookieString && storage.rutrackerAuth?.authorized && cookieString !== storage.rutrackerAuth.cookie) {
-            await storage.setRuTrackerAuth({
-              ...storage.rutrackerAuth,
-              cookie: cookieString
-            });
-          }
-        } catch {
-          // ignore
-        }
-        return await win.webContents.executeJavaScript('document.documentElement.outerHTML');
-      }
-      await new Promise((r) => setTimeout(r, 250));
-    }
-
-    const finalTitle = win.getTitle();
-    if (
-      finalTitle.toLowerCase().includes('момент') ||
-      finalTitle.toLowerCase().includes('moment') ||
-      finalTitle.toLowerCase().includes('cloudflare')
-    ) {
+      if (error instanceof ProviderError) throw error;
       throw new ProviderError(
-        'RuTracker Cloudflare verification required',
-        'RuTracker требует подтверждения Cloudflare («Один момент...»). Откройте настройки и выполните повторный вход.'
+        error instanceof Error ? error.message : 'RuTracker gateway failed',
+        'Не удалось получить ответ RuTracker через шлюзы. Проверьте подключение к сети и повторите поиск.'
       );
     }
-
-    return await win.webContents.executeJavaScript('document.documentElement.outerHTML');
   });
 }
 
@@ -457,7 +451,7 @@ async function resolveTopicDetails(pageUrl: string): Promise<{ ok: boolean; deta
     const isRuTracker = pageUrl.includes('rutracker.org');
     let html: string;
     if (isRuTracker) {
-      html = await fetchRuTrackerPage(pageUrl, AbortSignal.timeout(10000));
+      html = await fetchRuTrackerPage(pageUrl, AbortSignal.timeout(30000));
     } else {
       html = await fetchPage(pageUrl, AbortSignal.timeout(6000), 'win1251');
     }
@@ -504,42 +498,71 @@ async function resolveMagnetFromPage(pageUrl: string): Promise<{ ok: boolean; ma
   return { ok: false, error: res.error || 'Magnet-ссылка не найдена на странице раздачи' };
 }
 
-async function downloadTorrent(url: string, title: string): Promise<{ ok: boolean; error?: string }> {
+async function downloadTorrent(url: string, title: string): Promise<{ ok: boolean; error?: string; path?: string }> {
   if (!isHttpUrl(url)) return { ok: false, error: 'Некорректная ссылка на торрент-файл' };
-  const safeName = `${title.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').slice(0, 120) || 'download'}.torrent`;
-  const saveOptions = { title: 'Сохранить торрент-файл', defaultPath: safeName, filters: [{ name: 'Torrent', extensions: ['torrent'] }] };
-  const target = mainWindow ? await dialog.showSaveDialog(mainWindow, saveOptions) : await dialog.showSaveDialog(saveOptions);
-  if (target.canceled || !target.filePath) return { ok: false, error: 'Сохранение отменено' };
   try {
-    const isRuTracker = url.includes('rutracker.org');
-    const rutrackerSession = session.fromPartition('persist:rutracker');
+    const safeName = `${title.replace(/[<>:"/\\|?*\u0000-\u001f]/gu, '_').slice(0, 120) || 'download'}.torrent`;
+    const saveOptions = { title: 'Сохранить торрент-файл', defaultPath: safeName, filters: [{ name: 'Torrent', extensions: ['torrent'] }] };
+    const target = mainWindow ? await dialog.showSaveDialog(mainWindow, saveOptions) : await dialog.showSaveDialog(saveOptions);
+    if (target.canceled || !target.filePath) return { ok: false, error: 'Сохранение отменено' };
+
+    const isRuTracker = url.includes('rutracker.org') || url.includes('rutracker.net') || url.includes('rutracker.nl');
     const headers: Record<string, string> = {};
-    if (!isRuTracker) {
-      headers['User-Agent'] = APP_USER_AGENT;
-    }
-    if (isRuTracker && storage.rutrackerAuth?.cookie) {
-      headers.Cookie = storage.rutrackerAuth.cookie;
-    }
-    const fetchFn = isRuTracker ? rutrackerSession.fetch.bind(rutrackerSession) : fetch;
-    let response: Response;
+    let response: Response | undefined;
 
     const isBypassActive = Boolean(getGatewayConfig().bypassBlocking);
     const isBlocked = isKnownBlockedTracker(url);
 
-    if (isBypassActive && isBlocked && !isRuTracker) {
+    if (isRuTracker) {
+      const config = getGatewayConfig();
+      const gateways = [
+        config.cloudflareWorkerUrl?.trim() || DEFAULT_CLOUDFLARE_WORKER_URL,
+        config.backupWorkerUrl?.trim() || DEFAULT_BACKUP_WORKER_URL
+      ].filter((gateway, index, all) => gateway && all.indexOf(gateway) === index);
+      const auth = storage.rutrackerAuth;
+      headers['User-Agent'] = auth?.userAgent || APP_USER_AGENT;
+      headers['X-User-Agent'] = headers['User-Agent'];
+      headers['Referer'] = 'https://rutracker.org/forum/index.php';
+      headers['X-Referer'] = headers['Referer'];
+      if (auth?.cookie) {
+        headers['Cookie'] = auth.cookie;
+        headers['X-Cookie'] = auth.cookie;
+      }
+
+      let lastError: unknown;
+      for (const gateway of gateways) {
+        try {
+          const proxyUrl = `${gateway.replace(/\/+$/, '')}/?url=${encodeURIComponent(url)}&encoding=raw`;
+          const candidate = await fetch(proxyUrl, {
+            headers,
+            signal: AbortSignal.timeout(gateway.includes('supabase.co') ? 28000 : 10000)
+          });
+          if (candidate.ok) {
+            response = candidate;
+            break;
+          }
+          lastError = new Error(`HTTP ${candidate.status}`);
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (!response) throw lastError instanceof Error ? lastError : new Error('Шлюзы RuTracker недоступны');
+    } else if (isBypassActive && isBlocked) {
       const worker = getGatewayConfig().cloudflareWorkerUrl || DEFAULT_CLOUDFLARE_WORKER_URL;
       const proxyUrl = `${worker.replace(/\/+$/, '')}/?url=${encodeURIComponent(url)}&encoding=raw`;
-      response = await fetch(proxyUrl, { headers, signal: AbortSignal.timeout(15_000) });
+      response = await fetch(proxyUrl, { headers: { 'User-Agent': APP_USER_AGENT }, signal: AbortSignal.timeout(15_000) });
     } else {
-      response = await fetchFn(url, { headers, signal: AbortSignal.timeout(20_000) });
+      response = await fetch(url, { headers: { 'User-Agent': APP_USER_AGENT }, signal: AbortSignal.timeout(20_000) });
     }
+
+    if (!response.ok) throw new Error(`Сервер вернул HTTP ${response.status}`);
 
     const contentLength = Number(response.headers.get('content-length') || '0');
     if (!response.ok || (contentLength && contentLength > 20 * 1024 * 1024)) throw new Error('Недопустимый ответ сервера');
     const data = Buffer.from(await response.arrayBuffer());
     if (!data.length || data.length > 20 * 1024 * 1024 || data[0] !== 0x64) throw new Error('Сервер вернул не торрент-файл');
     await writeFile(target.filePath, data);
-    return { ok: true };
+    return { ok: true, path: target.filePath };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : 'Не удалось загрузить торрент-файл' };
   }
@@ -552,8 +575,135 @@ function isRuTrackerLoginCookie(c: Electron.Cookie): boolean {
   return false;
 }
 
+async function requestRuTrackerGatewayAuth(
+  request: RuTrackerGatewayAuthRequest
+): Promise<RuTrackerGatewayAuthResponse> {
+  const config = getGatewayConfig();
+  const gateways = [
+    { url: config.cloudflareWorkerUrl?.trim() || DEFAULT_CLOUDFLARE_WORKER_URL },
+    { url: config.backupWorkerUrl?.trim() || DEFAULT_BACKUP_WORKER_URL }
+  ].filter((gateway, index, all) => gateway.url && all.findIndex((candidate) => candidate.url === gateway.url) === index);
+
+  let lastMessage = 'Не удалось связаться со шлюзом авторизации';
+  for (let round = 0; round < 3; round++) {
+    for (const gateway of gateways) {
+      try {
+        const response = await fetch(`${gateway.url.replace(/\/+$/, '')}/rutracker/auth`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(request),
+          // Supabase Edge relays auth through Cloudflare and can take ~20s on a cold/slow request.
+          signal: AbortSignal.timeout(gateway.url.includes('supabase.co') ? 28000 : 5000)
+        });
+        const data = await response.json().catch(() => null) as RuTrackerGatewayAuthResponse | null;
+        if (response.status >= 500) {
+          lastMessage = data?.message || data?.errorMessage || `Ошибка шлюза HTTP ${response.status}`;
+          continue;
+        }
+        if (data?.status) {
+          const message = data.message || data.errorMessage || '';
+          if (data.status === 'error' && isRuTrackerCredentialRejection(message)) {
+            return { ...data, message: 'Неверный логин или пароль RuTracker. Проверьте введённые данные.' };
+          }
+          // A valid gateway response (including a captcha or rejected login) is not a transport failure.
+          return data;
+        }
+        lastMessage = `Некорректный ответ шлюза авторизации (HTTP ${response.status})`;
+      } catch (error) {
+        lastMessage = error instanceof Error ? error.message : lastMessage;
+      }
+    }
+    if (round < 2) await new Promise((resolve) => setTimeout(resolve, 500 * (round + 1)));
+  }
+  return { status: 'error', message: `Не удалось связаться со шлюзами RuTracker после 3 попыток. ${lastMessage}` };
+}
+
+function isRuTrackerCredentialRejection(message: string): boolean {
+  return /неверн.{0,25}(логин|парол)|логин.{0,30}парол|wrong\s+(?:username|login|password)|invalid\s+(?:username|login|password)|username.{0,20}password/iu.test(message);
+}
+
+async function openRuTrackerCloudflareWindow(
+  rutrackerSession: Electron.Session,
+  url = 'https://rutracker.org/forum/index.php'
+): Promise<{ ok: boolean; html?: string }> {
+  return new Promise((resolve) => {
+    let resolved = false;
+    let pollTimer: NodeJS.Timeout | undefined;
+
+    const cfWin = new BrowserWindow({
+      width: 640,
+      height: 580,
+      center: true,
+      title: 'Проверка безопасности Cloudflare — RuTracker',
+      icon: path.join(__dirname, '../../build/icon.png'),
+      autoHideMenuBar: true,
+      webPreferences: {
+        session: rutrackerSession,
+        contextIsolation: true,
+        sandbox: true,
+        backgroundThrottling: false
+      }
+    });
+
+    cfWin.webContents.setWindowOpenHandler(({ url }) => {
+      if (isHttpUrl(url)) {
+        void cfWin.loadURL(url, { userAgent: APP_USER_AGENT });
+      }
+      return { action: 'deny' };
+    });
+
+    const cleanup = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = undefined;
+      }
+    };
+
+    const checkPassed = async () => {
+      if (resolved || cfWin.isDestroyed()) return;
+      try {
+        const currentUrl = cfWin.webContents.getURL() || '';
+        const title = (cfWin.getTitle() || '').toLowerCase();
+        const isChallenging =
+          !currentUrl.includes('rutracker') ||
+          title.includes('момент') ||
+          title.includes('moment') ||
+          title.includes('cloudflare');
+
+        if (!isChallenging) {
+          const html = await cfWin.webContents.executeJavaScript('document.documentElement.outerHTML').catch(() => '');
+          if (html && !html.includes('Just a moment...') && !html.includes('Один момент…') && !html.includes('challenge-running')) {
+            resolved = true;
+            cleanup();
+            if (!cfWin.isDestroyed()) {
+              cfWin.close();
+            }
+            resolve({ ok: true, html });
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    cfWin.webContents.on('did-finish-load', () => void checkPassed());
+    cfWin.webContents.on('did-navigate', () => void checkPassed());
+    pollTimer = setInterval(() => void checkPassed(), 500);
+
+    cfWin.on('close', () => {
+      cleanup();
+      if (!resolved) {
+        resolved = true;
+        resolve({ ok: false });
+      }
+    });
+
+    void cfWin.loadURL(url, { userAgent: APP_USER_AGENT });
+  });
+}
+
 async function openRuTrackerLoginWindow(): Promise<{ ok: boolean; username?: string; error?: string }> {
-  const rutrackerSession = session.fromPartition('persist:rutracker');
+  const rutrackerSession = getConfiguredRuTrackerSession();
   return new Promise((resolve) => {
     let resolved = false;
     let pollTimer: NodeJS.Timeout | undefined;
@@ -571,6 +721,13 @@ async function openRuTrackerLoginWindow(): Promise<{ ok: boolean; username?: str
         sandbox: true,
         backgroundThrottling: false
       }
+    });
+
+    authWin.webContents.setWindowOpenHandler(({ url }) => {
+      if (isHttpUrl(url)) {
+        void authWin.loadURL(url, { userAgent: APP_USER_AGENT });
+      }
+      return { action: 'deny' };
     });
 
     const cleanup = () => {
@@ -592,7 +749,7 @@ async function openRuTrackerLoginWindow(): Promise<{ ok: boolean; username?: str
       if (!detectedUser && !authWin.isDestroyed()) {
         try {
           detectedUser = await authWin.webContents.executeJavaScript(
-            `document.querySelector('#logged-in-username')?.innerText || document.querySelector('a[href*="profile.php?mode=viewprofile"]')?.innerText || undefined`
+            `document.querySelector('#logged-in-username')?.innerText || document.querySelector('a[href*="profile.php?mode=viewprofile"]')?.innerText || document.querySelector('#top-nav a.bold')?.innerText || undefined`
           );
         } catch {
           // ignore
@@ -601,7 +758,7 @@ async function openRuTrackerLoginWindow(): Promise<{ ok: boolean; username?: str
 
       const allCookies = foundCookies || (await rutrackerSession.cookies.get({}));
       const cookieString = allCookies
-        .filter((c) => (c.domain || '').includes('rutracker'))
+        .filter((c) => (c.domain || '').includes('rutracker') && !isCloudflareCookieName(c.name))
         .map((c) => `${c.name}=${c.value}`)
         .join('; ');
 
@@ -630,18 +787,20 @@ async function openRuTrackerLoginWindow(): Promise<{ ok: boolean; username?: str
         const currentUrl = authWin.webContents.getURL() || '';
         const notOnLoginPage = !currentUrl.includes('login.php') && currentUrl.includes('rutracker');
 
-        let domUser: string | undefined;
+        let domInfo: { text?: string | null; hasLogout?: boolean } | null = null;
         try {
-          domUser = await authWin.webContents.executeJavaScript(`(() => {
-            const el = document.querySelector('#logged-in-username') || document.querySelector('a[href*="profile.php?mode=viewprofile"]');
-            return el?.innerText?.trim() || null;
+          domInfo = await authWin.webContents.executeJavaScript(`(() => {
+            const el = document.querySelector('#logged-in-username')
+              || document.querySelector('a[href*="profile.php?mode=viewprofile"]');
+            const hasLogout = Boolean(document.querySelector('a[href*="login.php?logout=1"], input[name="logout"], #logout-link'));
+            return { text: el?.innerText?.trim() || null, hasLogout };
           })()`);
         } catch {
           // ignore
         }
 
-        if (domUser || (hasLoginCookie && notOnLoginPage)) {
-          await finishSuccess(domUser || undefined, cookies);
+        if ((domInfo?.text || domInfo?.hasLogout) && hasLoginCookie && notOnLoginPage) {
+          await finishSuccess(domInfo?.text || undefined, cookies);
         }
       } catch {
         // ignore
@@ -657,6 +816,7 @@ async function openRuTrackerLoginWindow(): Promise<{ ok: boolean; username?: str
     rutrackerSession.cookies.on('changed', cookieListener);
     authWin.webContents.on('did-finish-load', () => void checkAndFinish());
     authWin.webContents.on('did-navigate', () => void checkAndFinish());
+    authWin.webContents.on('did-navigate-in-page', () => void checkAndFinish());
     pollTimer = setInterval(() => void checkAndFinish(), 1000);
 
     // On window close: check cookies one last time
@@ -664,8 +824,13 @@ async function openRuTrackerLoginWindow(): Promise<{ ok: boolean; username?: str
       cleanup();
       if (!resolved) {
         rutrackerSession.cookies.get({}).then(async (cookies) => {
-          const found = cookies.find((c) => isRuTrackerLoginCookie(c));
-          if (found) {
+          const found = cookies.some((c) => isRuTrackerLoginCookie(c));
+          const currentUrl = authWin.webContents.getURL() || '';
+          const loggedIn = await authWin.webContents.executeJavaScript(`Boolean(
+            document.querySelector('#logged-in-username, a[href*="profile.php?mode=viewprofile"]')
+            || document.querySelector('a[href*="login.php?logout=1"], input[name="logout"], #logout-link')
+          )`).catch(() => false);
+          if (found && loggedIn && currentUrl.includes('rutracker') && !currentUrl.includes('login.php')) {
             await finishSuccess(undefined, cookies);
           } else {
             resolved = true;
@@ -678,11 +843,11 @@ async function openRuTrackerLoginWindow(): Promise<{ ok: boolean; username?: str
       }
     });
 
-    void authWin.loadURL('https://rutracker.org/forum/login.php');
+    void authWin.loadURL('https://rutracker.org/forum/login.php', { userAgent: APP_USER_AGENT });
   });
 }
 
-async function saveRuTrackerAuth(auth: { cookie?: string; username?: string }): Promise<{ ok: boolean; username?: string; error?: string }> {
+async function saveRuTrackerAuth(auth: { cookie?: string; username?: string; userAgent?: string }): Promise<{ ok: boolean; username?: string; error?: string }> {
   if (!auth.cookie?.trim()) {
     return { ok: false, error: 'Укажите строку Cookie' };
   }
@@ -691,47 +856,58 @@ async function saveRuTrackerAuth(auth: { cookie?: string; username?: string }): 
     return { ok: false, error: 'Не удалось распознать формат Cookie.' };
   }
 
-  const rutrackerSession = session.fromPartition('persist:rutracker');
-  if (ruTrackerWorker && !ruTrackerWorker.isDestroyed()) {
-    ruTrackerWorker.destroy();
-    ruTrackerWorker = undefined;
-  }
-  await syncRuTrackerCookies(parsed.cookieHeader, rutrackerSession);
+  const sessionCookie = parsed.cookieHeader;
 
   let detectedUser = auth.username?.trim();
+  let html: string | undefined;
+
   try {
-    const resp = await rutrackerSession.fetch('https://rutracker.org/forum/index.php', {
+    html = await fetchViaGatewayCascade('https://rutracker.org/forum/index.php', {
+      encoding: 'win1251',
       headers: {
-        Cookie: parsed.cookieHeader
-      },
-      signal: AbortSignal.timeout(8000)
-    });
-    if (resp.ok) {
-      const html = await resp.text();
-      const $ = cheerio.load(html);
-      const userEl = $('#logged-in-username, a[href*="profile.php?mode=viewprofile"], #top-nav a.bold').first();
-      const name = userEl.text().trim();
-      if (name) {
-        detectedUser = name;
+        Cookie: sessionCookie,
+        'User-Agent': auth.userAgent || APP_USER_AGENT,
+        Referer: 'https://rutracker.org/forum/index.php'
       }
-    }
-  } catch {
-    // ignore — cookies are saved anyway
+    }, AbortSignal.timeout(26000));
+  } catch (err: any) {
+    const msg = String(err?.message || 'ошибка сети');
+    return { ok: false, error: `Не удалось проверить сессию RuTracker через шлюз: ${msg}. Cookies не сохранены.` };
+  }
+
+  if (!html || html.includes('challenge-running') || html.includes('Just a moment...') || html.includes('Один момент…')) {
+    return { ok: false, error: 'RuTracker не подтвердил проверку Cloudflare. Cookies не сохранены.' };
+  }
+
+  const $ = cheerio.load(html);
+  const userEl = $('#logged-in-username, a[href*="profile.php?mode=viewprofile"]').first();
+  const name = userEl.text().trim();
+  const hasLogout = Boolean($('a[href*="login.php?logout=1"], input[name="logout"], #logout-link').length);
+  if (name) detectedUser = name;
+  if (html.includes('login_username') && !hasLogout && !name) {
+    return {
+      ok: false,
+      error: 'Вставленные cookies недействительны или устарели. Выполните вход в RuTracker и скопируйте свежие cookies.'
+    };
+  }
+  if (!name && !hasLogout) {
+    return { ok: false, error: 'RuTracker не подтвердил авторизацию. Cookies не сохранены.' };
   }
 
   const resolvedUser = detectedUser || 'Пользователь RuTracker';
 
   await storage.setRuTrackerAuth({
     authorized: true,
-    cookie: parsed.cookieHeader,
-    username: resolvedUser
+    cookie: sessionCookie,
+    username: resolvedUser,
+    userAgent: auth.userAgent || APP_USER_AGENT
   });
 
   return { ok: true, username: resolvedUser };
 }
 
 async function clearRuTrackerAuth(): Promise<void> {
-  const rutrackerSession = session.fromPartition('persist:rutracker');
+  const rutrackerSession = getConfiguredRuTrackerSession();
   if (ruTrackerWorker && !ruTrackerWorker.isDestroyed()) {
     ruTrackerWorker.destroy();
     ruTrackerWorker = undefined;
@@ -750,13 +926,10 @@ app.whenReady().then(async () => {
   storage = new LocalStorage(app.getPath('userData'));
   await storage.load();
 
-  const rutrackerSession = session.fromPartition('persist:rutracker');
+  const rutrackerSession = getConfiguredRuTrackerSession();
 
   if (storage.rutrackerAuth?.cookie) {
     await syncRuTrackerCookies(storage.rutrackerAuth.cookie, rutrackerSession);
-    if (storage.rutrackerAuth.authorized) {
-      getRuTrackerWorker(rutrackerSession);
-    }
   }
 
   engine = new SearchEngine(

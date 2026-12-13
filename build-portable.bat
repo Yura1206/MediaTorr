@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
-title Сборка портабл-версии Поисковика торрентов
+title Сборка портабл-версии MediaTorr
 
 echo ========================================================
-echo    Сборка портабл-версии: Поисковик торрентов
+echo    Сборка портабл-версии: MediaTorr
 echo ========================================================
 echo.
 
@@ -20,7 +20,7 @@ if errorlevel 1 (
 )
 
 REM Закрываем запущенное приложение если открыто
-taskkill /F /IM "Поисковик торрентов.exe" >nul 2>&1
+taskkill /F /IM "MediaTorr.exe" >nul 2>&1
 
 echo [2/3] Компиляция проекта и упаковка в Portable .exe...
 echo Это может занять от 30 секунд до 2 минут.
@@ -40,13 +40,13 @@ if exist "%~dp0release\builder-debug.yml" del /f /q "%~dp0release\builder-debug.
 echo.
 echo ========================================================
 echo [3/3] Сборка успешно завершена!
-echo Файл: "%~dp0release\Поисковик торрентов.exe"
+echo Файл: "%~dp0release\MediaTorr.exe"
 echo ========================================================
 echo.
 
-if exist "%~dp0release\Поисковик торрентов.exe" (
+if exist "%~dp0release\MediaTorr.exe" (
     echo Открываем папку с готовым файлом...
-    explorer.exe /select,"%~dp0release\Поисковик торрентов.exe"
+    explorer.exe /select,"%~dp0release\MediaTorr.exe"
 )
 
 echo.

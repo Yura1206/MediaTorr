@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppSettings, TorrentResult } from '../../shared/types';
 import { SearchEngine } from './search-engine';
-import type { TorrentProvider } from '../providers/provider';
+import { ProviderError, type TorrentProvider } from '../providers/provider';
 
 const settings: AppSettings = { showUnconfirmedLanguage: true, customStudios: [], qualityAliases: [], providers: [{ id: 'good', name: 'Хороший', enabled: true }, { id: 'bad', name: 'Плохой', enabled: true }] };
 const result = (id: string, providerId = 'good', seeds = 1): TorrentResult => ({ id, providerId, providerName: providerId, rawTitle: 'Тестовый фильм (2024) 1080p DUB', title: 'Тестовый фильм', alternativeTitles: [], year: 2024, contentType: 'movie', resolution: '1080p', dynamicRange: 'unknown', studios: [], languageStatus: 'confirmed', sizeLabel: 'Не указано', seeds, pageUrl: 'https://example.test', relevance: 1000 });
@@ -48,5 +48,59 @@ describe('поисковый движок', () => {
     expect(response.results).toHaveLength(2);
     expect(response.results[0].poster).toBe('https://posters.test/%D0%A2%D0%B5%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D1%84%D0%B8%D0%BB%D1%8C%D0%BC.jpg');
     expect(response.results[1].poster).toBe('https://posters.test/%D0%A2%D0%B5%D1%81%D1%82%D0%BE%D0%B2%D1%8B%D0%B9%20%D1%84%D0%B8%D0%BB%D1%8C%D0%BC.jpg');
+  });
+  it('повторяет сбой шлюза RuTracker два раза, не задерживая другие источники', async () => {
+    let attempts = 0;
+    const rutracker: TorrentProvider = {
+      id: 'rutracker', name: 'RuTracker', check: async () => {},
+      search: async () => { attempts++; if (attempts < 3) throw new ProviderError('All gateways unavailable', 'Оба шлюза не отвечают'); return [result('rutracker:1', 'rutracker')]; }
+    };
+    const other: TorrentProvider = { id: 'good', name: 'Хороший', check: async () => {}, search: async () => [result('good:1')] };
+    const engine = new SearchEngine([rutracker, other], () => ({ ...settings, providers: [{ id: 'rutracker', name: 'RuTracker', enabled: true }, ...settings.providers] }), () => {});
+    const response = await engine.search({ requestId: 'retry-gateway', query: 'тестовый фильм', exact: false, contentType: 'all' });
+    expect(attempts).toBe(3);
+    expect(response.results.map((item) => item.id)).toContain('rutracker:1');
+    expect(response.results.map((item) => item.id)).toContain('good:1');
+  });
+  it('не повторяет ошибки авторизации RuTracker как сетевые сбои шлюза', async () => {
+    let attempts = 0;
+    const rutracker: TorrentProvider = {
+      id: 'rutracker', name: 'RuTracker', check: async () => {},
+      search: async () => { attempts++; throw new ProviderError('Authentication failed', 'Не авторизован в RuTracker'); }
+    };
+    const engine = new SearchEngine([rutracker], () => ({ ...settings, providers: [{ id: 'rutracker', name: 'RuTracker', enabled: true }] }), () => {});
+    await engine.search({ requestId: 'no-auth-retry', query: 'тестовый фильм', exact: false, contentType: 'all' });
+    expect(attempts).toBe(1);
+  });
+  it('при проверке источников повторяет сетевой сбой RuTracker до трёх попыток', async () => {
+    let attempts = 0;
+    const rutracker: TorrentProvider = {
+      id: 'rutracker', name: 'RuTracker',
+      check: async () => { attempts++; if (attempts < 3) throw new ProviderError('All gateways unavailable', 'Шлюзы не отвечают'); },
+      search: async () => []
+    };
+    const engine = new SearchEngine([rutracker], () => settings, () => {});
+    const states = await engine.check();
+    expect(attempts).toBe(3);
+    expect(states[0].status).toBe('ok');
+  });
+  it('при дозагрузке находит раздачи по названию, хотя год и сезон добавлены в поисковую фразу', async () => {
+    const release: TorrentResult = { ...result('series:1', 'good'), contentType: 'series', rawTitle: 'Тестовый фильм (2024) S01 1080p DUB' };
+    const provider: TorrentProvider = { id: 'good', name: 'Хороший', check: async () => {}, search: async () => [release] };
+    const engine = new SearchEngine([provider], () => settings, () => {});
+    const response = await engine.search({ requestId: 'supplemental-filter', query: 'Тестовый фильм 2024 первый сезон', exact: false, contentType: 'all', recordHistory: false });
+    expect(response.results.map((item) => item.id)).toEqual(['series:1']);
+  });
+  it('не повторяет проверку RuTracker при ошибке авторизации, которая не является сетевой', async () => {
+    let attempts = 0;
+    const rutracker: TorrentProvider = {
+      id: 'rutracker', name: 'RuTracker',
+      check: async () => { attempts++; throw new ProviderError('RuTracker not authorized', 'Требуется авторизация'); },
+      search: async () => []
+    };
+    const engine = new SearchEngine([rutracker], () => settings, () => {});
+    const states = await engine.check();
+    expect(attempts).toBe(1);
+    expect(states[0].status).toBe('error');
   });
 });

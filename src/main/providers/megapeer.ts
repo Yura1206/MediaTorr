@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import type { AnyNode } from 'domhandler';
 import type { TorrentResult } from '../../shared/types';
 import {
   cleanAndDeduplicateVoices,
@@ -51,8 +52,8 @@ export class MegapeerProvider implements TorrentProvider {
       const sizeBytes = parseSizeBytes(sizeText);
 
       // Seeders / leechers
-      const seedText = row.find('img[src*="seed"]').parent().find('font').first().text().trim();
-      const leechText = row.find('img[src*="leech"]').parent().find('font').last().text().trim();
+      const seedText = counterText(row, 'seed');
+      const leechText = counterText(row, 'leech');
       const seeds = positiveNumber(seedText);
       const leeches = positiveNumber(leechText);
 
@@ -101,6 +102,14 @@ export class MegapeerProvider implements TorrentProvider {
   async check(signal: AbortSignal = AbortSignal.timeout(6_000)): Promise<void> {
     await fetchPage(`${BASE_URL}/browse.php?search=test`, signal, 'win1251');
   }
+}
+
+function counterText(row: cheerio.Cheerio<AnyNode>, kind: 'seed' | 'leech'): string {
+  const icon = row.find(`img[src*="${kind}"]`).first();
+  const cell = icon.closest('td');
+  const font = cell.find('font');
+  const value = kind === 'seed' ? font.first().text() : font.last().text();
+  return value.trim() || icon.parent().text().trim();
 }
 
 function positiveNumber(value: string): number | undefined {

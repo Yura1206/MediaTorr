@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppSettings, RendererApi, SearchRequest } from '../shared/types';
+import type { AppSettings, RendererApi, RuTrackerGatewayAuthRequest, SearchRequest } from '../shared/types';
 
 const api: RendererApi = {
   search: (request: SearchRequest) => ipcRenderer.invoke('search:run', request),
@@ -16,15 +16,19 @@ const api: RendererApi = {
   resolveMagnet: (pageUrl: string) => ipcRenderer.invoke('magnet:resolve', pageUrl),
   resolveTopicDetails: (pageUrl: string) => ipcRenderer.invoke('topic:resolveDetails', pageUrl),
   downloadTorrent: (url: string, title: string) => ipcRenderer.invoke('torrent:download', url, title),
+  openTorrentFile: (filePath: string) => ipcRenderer.invoke('torrent:openFile', filePath),
   openDataFolder: () => ipcRenderer.invoke('app:openDataFolder'),
   version: () => ipcRenderer.invoke('app:version'),
-  openRuTrackerLogin: () => ipcRenderer.invoke('rutracker:loginWindow'),
-  saveRuTrackerAuth: (auth: { cookie?: string; username?: string }) => ipcRenderer.invoke('rutracker:saveAuth', auth),
+  requestRuTrackerAuth: (request: RuTrackerGatewayAuthRequest) => ipcRenderer.invoke('rutracker:gatewayAuth', request),
+  saveRuTrackerAuth: (auth: { cookie?: string; username?: string; userAgent?: string }) => ipcRenderer.invoke('rutracker:saveAuth', auth),
   clearRuTrackerAuth: () => ipcRenderer.invoke('rutracker:clearAuth'),
+  getRuTrackerCredentials: () => ipcRenderer.invoke('rutracker:credentials:get'),
+  saveRuTrackerCredentials: (credentials) => ipcRenderer.invoke('rutracker:credentials:save', credentials),
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   getDetectedApps: () => ipcRenderer.invoke('magnet:getApps'),
-  openMagnetWith: (magnetUrl: string, appId: string, title?: string, saveAsDefault?: boolean) =>
-    ipcRenderer.invoke('magnet:openWith', magnetUrl, appId, title, saveAsDefault),
+  getTorrentFiles: (magnet: string, title?: string) => ipcRenderer.invoke('magnet:getTorrentFiles', magnet, title),
+  openMagnetWith: (magnetUrl: string, appId: string, title?: string, saveAsDefault?: boolean, series?: boolean, fileIndex?: number) =>
+    ipcRenderer.invoke('magnet:openWith', magnetUrl, appId, title, saveAsDefault, series, fileIndex),
   resolvePoster: (title: string, year?: number, pageUrl?: string, contentType?: string) =>
     ipcRenderer.invoke('poster:resolve', title, year, pageUrl, contentType),
   resolveRatings: (title: string, year?: number, pageUrl?: string, contentType?: string) =>

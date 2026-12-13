@@ -19,6 +19,7 @@ export interface TorrentResult {
   poster?: string;
   resolution: Resolution;
   dynamicRange: DynamicRange;
+  dynamicRangeSignals?: { hdr: boolean; dolbyVision: boolean };
   studios: string[];
   languageStatus: LanguageStatus;
   sizeBytes?: number;
@@ -48,6 +49,7 @@ export interface ProviderState {
 export interface SearchRequest {
   requestId: string;
   query: string;
+  recordHistory?: boolean;
   exact: boolean;
   contentType: ContentType;
   page?: number;
@@ -64,8 +66,32 @@ export interface SearchResponse {
 export interface RuTrackerAuth {
   authorized: boolean;
   cookie?: string;
+  userAgent?: string;
   username?: string;
   updatedAt?: string;
+}
+
+export interface RuTrackerGatewayAuthRequest {
+  step: 'init' | 'login';
+  username?: string;
+  password?: string;
+  capSid?: string;
+  capCode?: string;
+  capFieldName?: string;
+  cookies?: string;
+  userAgent?: string;
+}
+
+export interface RuTrackerGatewayAuthResponse {
+  status: 'ready' | 'captcha_required' | 'ok' | 'error';
+  cookies?: string;
+  userAgent?: string;
+  username?: string;
+  capSid?: string;
+  capFieldName?: string;
+  captchaImageBase64?: string;
+  errorMessage?: string;
+  message?: string;
 }
 
 export interface DetectedApp {
@@ -75,6 +101,7 @@ export interface DetectedApp {
   path: string;
   description: string;
 }
+export interface TorrentFileOption { index: number; path: string; size?: number }
 
 export interface GatewayTestResult {
   worker: { ok: boolean; status?: number; error?: string; durationMs?: number };
@@ -151,17 +178,21 @@ export interface RendererApi {
     };
     error?: string;
   }>;
-  downloadTorrent: (url: string, title: string) => Promise<{ ok: boolean; error?: string }>;
+  downloadTorrent: (url: string, title: string) => Promise<{ ok: boolean; error?: string; path?: string }>;
+  openTorrentFile: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
   openDataFolder: () => Promise<void>;
   version: () => Promise<string>;
-  openRuTrackerLogin: () => Promise<{ ok: boolean; username?: string; error?: string }>;
-  saveRuTrackerAuth: (auth: { cookie?: string; username?: string }) => Promise<{ ok: boolean; username?: string; error?: string }>;
+  requestRuTrackerAuth: (request: RuTrackerGatewayAuthRequest) => Promise<RuTrackerGatewayAuthResponse>;
+  saveRuTrackerAuth: (auth: { cookie?: string; username?: string; userAgent?: string }) => Promise<{ ok: boolean; username?: string; error?: string }>;
   clearRuTrackerAuth: () => Promise<void>;
+  getRuTrackerCredentials: () => Promise<{ remember: boolean; username?: string; password?: string }>;
+  saveRuTrackerCredentials: (credentials: { remember: boolean; username?: string; password?: string }) => Promise<{ ok: boolean; error?: string }>;
   readClipboard?: () => Promise<string>;
   onSearchStream?: (callback: (payload: SearchStreamPayload) => void) => () => void;
   onProviderCheckStream?: (callback: (state: ProviderState) => void) => () => void;
   getDetectedApps: () => Promise<DetectedApp[]>;
-  openMagnetWith: (magnetUrl: string, appId: string, title?: string, saveAsDefault?: boolean) => Promise<{ ok: boolean; error?: string }>;
+  getTorrentFiles: (magnet: string, title?: string) => Promise<{ ok: boolean; files?: TorrentFileOption[]; error?: string }>;
+  openMagnetWith: (magnetUrl: string, appId: string, title?: string, saveAsDefault?: boolean, series?: boolean, fileIndex?: number) => Promise<{ ok: boolean; error?: string }>;
   resolvePoster: (title: string, year?: number, pageUrl?: string, contentType?: string) => Promise<string | null>;
   resolveRatings?: (title: string, year?: number, pageUrl?: string, contentType?: string) => Promise<FilmRatings | null>;
   testGateways?: (workerUrl?: string, backupUrl?: string) => Promise<GatewayTestResult>;

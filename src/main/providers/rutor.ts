@@ -90,6 +90,18 @@ export class RutorProvider implements TorrentProvider {
       });
     });
 
+    const needsTopicCheck = results.filter((item) => item.pageUrl && (item.resolution === 'unknown' || item.resolution === '2160p'));
+    await mapConcurrent(needsTopicCheck, 6, async (item) => {
+      if (signal.aborted) return;
+      try {
+        const topicHtml = await fetchPage(item.pageUrl, AbortSignal.any([signal, AbortSignal.timeout(4_000)]));
+        const details = parseTopicHtml(topicHtml);
+        if (details.resolution && details.resolution !== 'unknown') item.resolution = details.resolution;
+        if (details.dynamicRange && details.dynamicRange !== 'unknown') item.dynamicRange = details.dynamicRange;
+        if (details.magnetUrl && !item.magnetUrl) item.magnetUrl = details.magnetUrl;
+      } catch { /* Keep parsed search values when a topic page is unreachable. */ }
+    });
+
     return results;
   }
 

@@ -6,7 +6,7 @@ function organize() {
   const rootDir = path.resolve('.');
   const releaseDir = path.join(rootDir, 'release');
   const unpackedDir = path.join(releaseDir, 'win-unpacked');
-  const targetDir = path.join(releaseDir, 'Поисковик торрентов');
+  const targetDir = path.join(releaseDir, 'MediaTorr');
   const appSubDir = path.join(targetDir, 'app');
   const launcherCs = path.join(rootDir, 'scripts', 'Launcher.cs');
   const iconIco = path.join(rootDir, 'build', 'icon.ico');
@@ -34,7 +34,7 @@ function organize() {
   console.log('Moved all files into:', appSubDir);
 
   // 3. Compile Launcher directly in targetDir
-  const launcherExe = path.join(targetDir, 'Поисковик торрентов.exe');
+  const launcherExe = path.join(targetDir, 'MediaTorr.exe');
   const cscPath = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
 
   console.log('Compiling launcher executable with icon...');
@@ -48,7 +48,7 @@ function organize() {
     fs.unlinkSync(debugYml);
   }
 
-  console.log('Done! "release/Поисковик торрентов" is structured cleanly.');
+  console.log('Done! "release/MediaTorr" is structured cleanly.');
 }
 
 try {

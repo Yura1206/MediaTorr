@@ -3,7 +3,7 @@ import iconv from 'iconv-lite';
 import { encodeWin1251, ProviderError, setGatewayConfig } from './provider';
 import { MegapeerProvider } from './megapeer';
 import { NnmClubProvider } from './nnmclub';
-import { RutrackerProvider } from './rutracker';
+import { extractRutrackerVideoBlock, RutrackerProvider } from './rutracker';
 import { TorrentKinoProvider } from './torrentkino';
 
 describe('encodeWin1251', () => {
@@ -79,6 +79,29 @@ describe('RutrackerProvider', () => {
     expect(results[0].sizeBytes).toBe(10737418240);
     expect(results[0].torrentUrl).toBe('https://rutracker.org/forum/dl.php?t=555123');
     expect(results[0].pageUrl).toBe('https://rutracker.org/forum/viewtopic.php?t=555123');
+  });
+
+  it('берёт HDR из технического поля Видео темы RuTracker, даже если тег отсутствует в названии', async () => {
+    const listing = `<table id="tor-tbl"><tbody><tr class="tCenter">
+      <td class="f-name"><a>Зарубежное кино</a></td>
+      <td><a class="tt-text" data-topic_id="5565300" href="viewtopic.php?t=5565300"><b>Парк Юрского периода (1993) UHD 2160p</b></a></td>
+      <td class="tor-size" data-ts_text="1000">1 GB</td><td class="seedmed"><b>10</b></td><td class="leechmed">0</td><td data-ts_text="1700000000">22-Май-18</td>
+    </tr></tbody></table>`;
+    const topic = `<table><tr><td><div class="post_body"><span class="post-b">Контейнер</span>: BDMV<hr class="post-hr"><span class="post-b">Видео</span>: MPEG-H HEVC Video / 50881 kbps / 2160p / 23.976 fps / 10 bits / HDR / BT.2020 /<hr class="post-hr"><span class="post-b">Аудио 1</span>: DTS-HD</div></td></tr></table>`;
+    const pageLoader = vi.fn(async (url: string) => url.includes('viewtopic.php') ? topic : listing);
+    const provider = new RutrackerProvider(() => ({ authorized: true }), undefined, pageLoader);
+
+    const results = await provider.search({
+      query: 'Парк Юрского периода',
+      page: 0,
+      signal: new AbortController().signal,
+      customStudios: [],
+      qualityAliases: []
+    });
+
+    expect(extractRutrackerVideoBlock(topic)).toContain('HDR / BT.2020');
+    expect(results[0].dynamicRange).toBe('hdr');
+    expect(pageLoader).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -188,6 +211,62 @@ describe('NnmClubProvider', () => {
 });
 
 describe('TorrentKinoProvider', () => {
+  it('marks the verified Gangsterland season 2 torrent as HDR when TorrentKino metadata omits the tag', async () => {
+    const searchResponse = { results: [{ slug: 'gangsterlend-2025', title: 'Гангстерленд', originalTitle: 'MobLand', year: 2025, contentType: 'tv-series' }] };
+    const filmPageHtml = '<script>self.__next_f.push([1, "{\\"id\\":504785389,\\"quality\\":\\"4K\\",\\"qualityLabel\\":\\"WEB-DL 2160p\\",\\"size\\":\\"82.8 ГБ\\",\\"seeds\\":34,\\"peers\\":17,\\"seasonStart\\":2,\\"seasonEnd\\":2,\\"torrentPath\\":\\"/api/torrents/504785389?t=123\\"}"]);</script>';
+    const rootName = Buffer.from('Гангстерленд - 2 сезон_4K_RHS', 'utf8');
+    const torrentPrefix = Buffer.concat([Buffer.from(`d4:infod4:name${rootName.length}:`), rootName, Buffer.from('ee')]);
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/api/search')) return Promise.resolve({ ok: true, json: async () => searchResponse });
+      if (url.includes('/api/sources/')) return Promise.resolve({ ok: true, json: async () => ({ video: 'MPEG-H HEVC, 3832x1600, 10 бит', magnetUrl: '' }) });
+      if (url.includes('/api/torrents/')) return Promise.resolve({ ok: true, arrayBuffer: async () => torrentPrefix });
+      return Promise.resolve({ ok: true, arrayBuffer: async () => Buffer.from(filmPageHtml, 'utf8') });
+    }) as never;
+
+    try {
+      const results = await new TorrentKinoProvider().search({
+        query: 'Гангстерленд', page: 0, signal: new AbortController().signal, customStudios: [], qualityAliases: []
+      });
+      expect(results).toHaveLength(1);
+      expect(results[0].providerItemId).toBe('504785389');
+      expect(results[0].dynamicRange).toBe('hdr');
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('retains HDR and Dolby Vision together from episode filenames in a torrent', async () => {
+    const searchResponse = { results: [{ slug: 'gangsterlend-2025', title: 'Гангстерленд', originalTitle: 'MobLand', year: 2025, contentType: 'tv-series' }] };
+    const filmPageHtml = '<script>self.__next_f.push([1, "{\\"id\\":552249636,\\"quality\\":\\"4K\\",\\"qualityLabel\\":\\"WEB-DL 2160p\\",\\"size\\":\\"90.04 ГБ\\",\\"seeds\\":19,\\"peers\\":11,\\"seasonStart\\":2,\\"seasonEnd\\":2,\\"torrentPath\\":\\"/api/torrents/552249636?t=123\\"}"]);</script>';
+    const bstr = (value: string) => Buffer.concat([Buffer.from(`${Buffer.byteLength(value, 'utf8')}:`), Buffer.from(value, 'utf8')]);
+    const root = 'MobLand.S02.ATV.DV.HDR.WEB-DL.2160p.by.AKTEP';
+    const file = 'MobLand.S02E01.I.Wanna.Be.Your.Dog.ATV.DV.HDR.WEB-DL.2160p.by.AKTEP.mkv';
+    const torrentPrefix = Buffer.concat([
+      Buffer.from('d4:infod5:filesld6:lengthi1e4:pathl'), bstr(file),
+      Buffer.from('eee4:name'), bstr(root), Buffer.from('6:pieces0:ee')
+    ]);
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/api/search')) return Promise.resolve({ ok: true, json: async () => searchResponse });
+      if (url.includes('/api/sources/')) return Promise.resolve({ ok: true, json: async () => ({ video: 'MPEG-H HEVC, 3832x1600, 10 бит', magnetUrl: 'magnet:?xt=urn:btih:test' }) });
+      if (url.includes('/api/torrents/')) return Promise.resolve({ ok: true, arrayBuffer: async () => torrentPrefix });
+      return Promise.resolve({ ok: true, arrayBuffer: async () => Buffer.from(filmPageHtml, 'utf8') });
+    }) as never;
+
+    try {
+      const results = await new TorrentKinoProvider().search({
+        query: 'Гангстерленд', page: 0, signal: new AbortController().signal, customStudios: [], qualityAliases: []
+      });
+      expect(results).toHaveLength(1);
+      expect(results[0].providerItemId).toBe('552249636');
+      expect(results[0].dynamicRange).toBe('dolby-vision');
+      expect(results[0].dynamicRangeSignals).toEqual({ hdr: true, dolbyVision: true });
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
   it('ищет фильмы через /api/search и парсит раздачи со страницы фильма', async () => {
     const searchResponse = {
       results: [

@@ -107,14 +107,21 @@ export async function fetchViaGateway(
   const proxyUrl = `${cleanWorker}/?url=${encodeURIComponent(targetUrl)}&encoding=${encoding}`;
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const userAgent = options.headers?.['User-Agent'] || APP_USER_AGENT;
+  const cookie = options.headers?.Cookie || options.headers?.cookie;
+  const referer = options.headers?.Referer || options.headers?.referer;
+  const headers = {
+    'User-Agent': userAgent,
+    'X-User-Agent': userAgent,
+    'Accept': 'text/html,application/xhtml+xml,application/json,*/*',
+    ...(cookie ? { Cookie: cookie, 'X-Cookie': cookie } : {}),
+    ...(referer ? { Referer: referer, 'X-Referer': referer } : {}),
+    ...(options.headers ?? {})
+  };
 
   let res = await (options.customFetch ?? fetch)(proxyUrl, {
     method: options.method ?? 'GET',
-    headers: {
-      'User-Agent': APP_USER_AGENT,
-      'Accept': 'text/html,application/xhtml+xml,application/json,*/*',
-      ...(options.headers ?? {})
-    },
+    headers,
     body: options.body,
     signal: combined
   });
@@ -133,11 +140,7 @@ export async function fetchViaGateway(
         try {
           const retryRes = await (options.customFetch ?? fetch)(proxyUrl, {
             method: options.method ?? 'GET',
-            headers: {
-              'User-Agent': APP_USER_AGENT,
-              'Accept': 'text/html,application/xhtml+xml,application/json,*/*',
-              ...(options.headers ?? {})
-            },
+            headers,
             body: options.body,
             signal: combined
           });
@@ -173,20 +176,14 @@ export async function fetchViaGatewayCascade(
   const config = getGatewayConfig();
   const workerUrl = config.cloudflareWorkerUrl?.trim() || DEFAULT_CLOUDFLARE_WORKER_URL;
   const backupUrl = config.backupWorkerUrl?.trim() || DEFAULT_BACKUP_WORKER_URL;
+  const gateways = [
+    { url: workerUrl, timeoutMs: 3000 },
+    { url: backupUrl, timeoutMs: 25000 }
+  ].filter((gateway, index, all) => gateway.url && all.findIndex((candidate) => candidate.url === gateway.url) === index);
 
-  // 1. Primary: Cloudflare Worker Gateway (5s timeout)
-  if (workerUrl) {
+  for (const gateway of gateways) {
     try {
-      return await fetchViaGateway(workerUrl, targetUrl, options, signal, 5000);
-    } catch (err) {
-      if (signal?.aborted) throw err;
-    }
-  }
-
-  // 2. Backup: Supabase Edge Gateway (5s timeout)
-  if (backupUrl && backupUrl !== workerUrl) {
-    try {
-      return await fetchViaGateway(backupUrl, targetUrl, options, signal, 5000);
+      return await fetchViaGateway(gateway.url, targetUrl, options, signal, gateway.timeoutMs);
     } catch (err) {
       if (signal?.aborted) throw err;
     }
@@ -210,6 +207,22 @@ export async function fetchPage(
     : encodingOrOptions;
 
   const isBypassActive = Boolean(getGatewayConfig().bypassBlocking);
+
+  const targetHost = (() => {
+    try {
+      return new URL(url).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  })();
+  const isRuTracker = targetHost === 'rutracker.org' || targetHost.endsWith('.rutracker.org') ||
+    targetHost === 'rutracker.net' || targetHost.endsWith('.rutracker.net') ||
+    targetHost === 'rutracker.nl' || targetHost.endsWith('.rutracker.nl');
+
+  // RuTracker must always use the gateway cascade, independent of the bypass toggle.
+  if (isRuTracker && !options.customFetch) {
+    return await fetchViaGatewayCascade(url, options, signal);
+  }
 
   // STRICT: If bypass is active and tracker is blocked in Russia (RuTor, NNMClub, MegaPeer),
   // requests MUST go ONLY through gateways. Never connect directly, even if gateways fail!

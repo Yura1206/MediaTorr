@@ -69,11 +69,15 @@ describe('LocalStorage', () => {
       await storage.saveSettings({
         ...storage.settings,
         bypassBlocking: true,
-        cloudflareWorkerUrl: 'https://custom-worker.workers.dev'
+        cloudflareWorkerUrl: 'https://custom-worker.workers.dev',
+        quickPlayerApp: 'player:torrserver-browser'
       });
 
       expect(storage.settings.bypassBlocking).toBe(true);
       expect(storage.settings.cloudflareWorkerUrl).toBe('https://custom-worker.workers.dev');
+      const reloaded = new LocalStorage(tmpDir);
+      await reloaded.load();
+      expect(reloaded.settings.quickPlayerApp).toBe('player:torrserver-browser');
     } finally {
       await rm(tmpDir, { recursive: true, force: true });
     }

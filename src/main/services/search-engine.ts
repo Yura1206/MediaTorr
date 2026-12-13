@@ -26,6 +26,7 @@ export class SearchEngine {
     const controller = new AbortController();
     this.active.set(request.requestId, controller);
     const saved = this.settings();
+    const titleMatchQuery = request.recordHistory === false ? stripYearAndSeasonSearchTokens(request.query) : request.query;
     const configured = this.providers.map((provider): { provider: TorrentProvider; state: ProviderState } => {
       const savedProvider = saved.providers.find((item) => item.id === provider.id);
       const enabled = savedProvider?.enabled ?? true;
@@ -46,22 +47,32 @@ export class SearchEngine {
     try {
       const work = configured.filter(({ state }) => state.enabled).map(async ({ provider, state }) => {
         try {
-          const results = await provider.search({
+          const options = {
             query: request.query,
             page: request.page ?? 0,
             signal: controller.signal,
             customStudios: saved.customStudios,
             qualityAliases: saved.qualityAliases,
             rutrackerAuth: saved.rutrackerAuth
-          });
+          };
+          let results: TorrentResult[] = [];
+          for (let attempt = 0; ; attempt++) {
+            try {
+              results = await provider.search(options);
+              break;
+            } catch (error) {
+              if (provider.id !== 'rutracker' || attempt >= 2 || controller.signal.aborted || !isGatewayNetworkFailure(error)) throw error;
+              await delayUnlessAborted(350 * (attempt + 1), controller.signal);
+            }
+          }
           state.status = 'ok';
           state.received = results.length;
           const matches = results.filter((item) => {
             if ((item.seeds ?? 0) < 1) return false;
             if (!isVideoRelease(item.rawTitle)) return false;
             const titleMatches = request.exact
-              ? exactTitleMatches(request.query, item)
-              : normalTitleMatches(request.query, item);
+              ? exactTitleMatches(titleMatchQuery, item)
+              : normalTitleMatches(titleMatchQuery, item);
             return titleMatches && (request.contentType === 'all' || item.contentType === request.contentType);
           });
 
@@ -105,8 +116,8 @@ export class SearchEngine {
         if ((item.seeds ?? 0) < 1) return false;
         if (!isVideoRelease(item.rawTitle)) return false;
         const titleMatches = request.exact
-          ? exactTitleMatches(request.query, item)
-          : normalTitleMatches(request.query, item);
+          ? exactTitleMatches(titleMatchQuery, item)
+          : normalTitleMatches(titleMatchQuery, item);
         return titleMatches && (request.contentType === 'all' || item.contentType === request.contentType);
       });
       const deduped = deduplicate(matches);
@@ -172,7 +183,7 @@ export class SearchEngine {
         }
       }
 
-      if ((request.page ?? 0) === 0) this.addHistory(request.query);
+      if ((request.page ?? 0) === 0 && request.recordHistory !== false) this.addHistory(request.query);
       return { requestId: request.requestId, results: deduped, providerStates: configured.map(({ state }) => state), hasMore: all.length > 0 };
     } finally {
       this.active.delete(request.requestId);
@@ -186,23 +197,55 @@ export class SearchEngine {
 
   async check(onProgress?: (state: ProviderState) => void): Promise<ProviderState[]> {
     return Promise.all(this.providers.map(async (provider) => {
-      try {
-        const timeoutMs = provider.id === 'rutracker' ? 12_000 : 6_000;
-        const signal = AbortSignal.timeout(timeoutMs);
-        await provider.check(signal);
-        const state: ProviderState = { id: provider.id, name: provider.name, enabled: true, status: 'ok' as const };
-        onProgress?.(state);
-        return state;
-      } catch (error) {
+      const timeoutMs = provider.id === 'rutracker' ? 30_000 : 6_000;
+      const maxRetries = provider.id === 'rutracker' ? 2 : 0;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await provider.check(AbortSignal.timeout(timeoutMs));
+          const state: ProviderState = { id: provider.id, name: provider.name, enabled: true, status: 'ok' as const };
+          onProgress?.(state);
+          return state;
+        } catch (error) {
+          if (attempt < maxRetries && isGatewayNetworkFailure(error)) {
+            await new Promise((resolve) => setTimeout(resolve, 450 * (attempt + 1)));
+            continue;
+          }
         const message = error instanceof ProviderError
           ? error.userMessage
           : (error instanceof Error ? error.message : 'Неизвестная ошибка');
         const state: ProviderState = { id: provider.id, name: provider.name, enabled: true, status: 'error' as const, message };
         onProgress?.(state);
         return state;
+        }
       }
     }));
   }
+}
+
+function isGatewayNetworkFailure(error: unknown): boolean {
+  const message = error instanceof ProviderError ? `${error.message} ${error.userMessage}` : error instanceof Error ? error.message : String(error);
+  return /gateway|шлюз|network|fetch failed|timeout|timed out|соединени|подключени|недоступен|не отвечает|http 5\d\d/iu.test(message);
+}
+
+function stripYearAndSeasonSearchTokens(query: string): string {
+  return query
+    .replace(/(?<![\p{L}\p{N}])(?:19|20)\d{2}(?![\p{L}\p{N}])/gu, ' ')
+    .replace(/(?<![\p{L}\p{N}])(?:перв(?:ый|ого|ая|ое)|втор(?:ой|ого|ая|ое)|трет(?:ий|ьего|ья|ье)|четверт(?:ый|ого|ая|ое)|пят(?:ый|ого|ая|ое)|шест(?:ой|ого|ая|ое)|седьм(?:ой|ого|ая|ое)|восьм(?:ой|ого|ая|ое)|девят(?:ый|ого|ая|ое)|десят(?:ый|ого|ая|ое))\s+сезон(?![\p{L}\p{N}])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}])(?:season\s+(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth))(?![\p{L}\p{N}])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}])(?:сезон|season)\s*0?\d{1,2}(?![\p{L}\p{N}])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}])0?\d{1,2}\s*(?:-?й\s*)?(?:сезон|season)(?![\p{L}\p{N}])/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}])s0?\d{1,2}(?![\p{L}\p{N}])/giu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+function delayUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason ?? new Error('Поиск отменён'));
+    const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, ms);
+    const abort = () => { clearTimeout(timer); reject(signal.reason ?? new Error('Поиск отменён')); };
+    signal.addEventListener('abort', abort, { once: true });
+  });
 }
 
 function deduplicate(results: TorrentResult[]): TorrentResult[] {

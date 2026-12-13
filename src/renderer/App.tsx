@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AppSettings, ContentType, DetectedApp, DynamicRange, FilmRatings, FilterState, GatewayTestResult, PosterSourcesTestResult, ProviderState, Resolution, SortState, TorrentResult } from '../shared/types';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { AppSettings, ContentType, DetectedApp, DynamicRange, FilmRatings, FilterState, GatewayTestResult, PosterSourcesTestResult, ProviderState, Resolution, SortState, TorrentResult, TorrentFileOption } from '../shared/types';
 import { emptyFilters, filterResults, sortResults } from '../main/lib/filter-engine';
+import { extractDynamicRangeSignals } from '../main/lib/metadata';
 
 const resolutionLabels: Record<Resolution, string> = {
   '360p': '360p',
@@ -12,7 +13,17 @@ const resolutionLabels: Record<Resolution, string> = {
   '2160p': '2160p',
   unknown: 'Не указано'
 };
-const rangeLabels: Record<DynamicRange, string> = { sdr: 'SDR', hdr: 'HDR', hdr10: 'HDR', hdr10plus: 'HDR', 'dolby-vision': 'Dolby Vision', unknown: 'Не указано' };
+const rangeLabels: Record<DynamicRange, string> = { sdr: 'SDR', hdr: 'HDR', hdr10: 'HDR10', hdr10plus: 'HDR10+', 'dolby-vision': 'DV', unknown: 'Не указано' };
+function formatRangeBadge(item: Pick<TorrentResult, 'dynamicRange' | 'rawTitle' | 'magnetUrl' | 'dynamicRangeSignals'>): string {
+  const detected = extractDynamicRangeSignals(`${item.rawTitle} ${item.magnetUrl || ''}`);
+  const signals = {
+    hdr: item.dynamicRangeSignals?.hdr ?? detected.hdr,
+    dolbyVision: item.dynamicRangeSignals?.dolbyVision ?? detected.dolbyVision
+  };
+  if (item.dynamicRange === 'dolby-vision' || signals.dolbyVision) return signals.hdr ? 'DV • HDR' : 'DV';
+  if (signals.hdr) return rangeLabels[item.dynamicRange] === 'Не указано' ? 'HDR' : rangeLabels[item.dynamicRange];
+  return rangeLabels[item.dynamicRange];
+}
 const contentLabels: Record<ContentType, string> = { all: 'Всё', movie: 'Фильм', series: 'Сериал', reality: 'Реалити-шоу' };
 const contentTypeFilterValues: Array<Exclude<ContentType, 'all'>> = ['movie', 'series', 'reality'];
 const contentTypeFilterLabels: Record<Exclude<ContentType, 'all'>, string> = { movie: 'Фильм', series: 'Сериал', reality: 'Шоу' };
@@ -173,18 +184,33 @@ export default function App() {
   const [filters, setFilters] = useState<FilterState>(emptyFilters);
   const [sort, setSort] = useState<SortState>(initialSort);
   const [searching, setSearching] = useState(false);
+  const [supplementalSearch, setSupplementalSearch] = useState<{ key: string; status: 'searching' | 'done' | 'error'; added?: number; message?: string } | null>(null);
   const [searched, setSearched] = useState(false);
   const [page, setPage] = useState(0);
+  const [resultsAtBottom, setResultsAtBottom] = useState(false);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [torrentDownloadNotice, setTorrentDownloadNotice] = useState<{ path: string; title: string } | null>(null);
   const requestId = useRef<string | null>(null);
+  const filterSearchKeys = useRef<Set<string>>(new Set());
+  const supplementalRequestIds = useRef<string[]>([]);
+  const resultsRef = useRef<TorrentResult[]>([]);
+  useEffect(() => { resultsRef.current = results; }, [results]);
+  const [watchedEpisodeKeys, setWatchedEpisodeKeys] = useState<Set<string>>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('watchedEpisodeKeys') || '[]') as string[];
+      return new Set(stored.filter((key) => typeof key === 'string'));
+    } catch {
+      return new Set();
+    }
+  });
   const [providerCheckStates, setProviderCheckStates] = useState<ProviderState[]>([]);
   const [checkingProviders, setCheckingProviders] = useState(false);
-  const resolvedTopicUrls = useRef<Set<string>>(new Set());
   const [detectedApps, setDetectedApps] = useState<DetectedApp[]>([]);
-  const [magnetModal, setMagnetModal] = useState<{ item: TorrentResult; magnet: string; onlyPlayers?: boolean } | null>(null);
+  const [magnetModal, setMagnetModal] = useState<{ item: TorrentResult; magnet: string; onlyPlayers?: boolean; fileIndex?: number; selectedEpisode?: string } | null>(null);
+  const [episodePicker, setEpisodePicker] = useState<{ item: TorrentResult; magnet: string; files: TorrentFileOption[]; player: string } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [didYouMean, setDidYouMean] = useState<string | null>(null);
   const [typingSuggestion, setTypingSuggestion] = useState<string | null>(null);
@@ -208,6 +234,7 @@ export default function App() {
     y: number;
     url?: string;
     loading?: boolean;
+    showPoster?: boolean;
   } | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resultsViewportRef = useRef<HTMLDivElement>(null);
@@ -348,8 +375,10 @@ export default function App() {
     const updateDimensions = () => {
       if (!resultsViewportRef.current) return;
       const rect = resultsViewportRef.current.getBoundingClientRect();
-      const bottomReserve = 58;
-      const available = Math.max(380, window.innerHeight - rect.top - bottomReserve);
+      // Keep a permanent footer reserve in grid mode for the release tooltip.
+      // Resizing the grid on hover changes poster/card heights and makes cards jump.
+      const bottomReserve = viewMode === 'grid' ? 230 : 58;
+      const available = Math.max(viewMode === 'grid' ? 220 : 380, window.innerHeight - rect.top - bottomReserve);
       setSharedHeight(available);
     };
 
@@ -367,51 +396,45 @@ export default function App() {
       ro?.disconnect();
       window.removeEventListener('resize', updateDimensions);
     };
-  }, [results, visible]);
+  }, [results, visible, viewMode]);
 
   useEffect(() => {
-    if (!searched || searching || pagedResults.length === 0) return;
-    const unknownItems = pagedResults.filter(
-      (item) => item.resolution === 'unknown' && item.pageUrl && !resolvedTopicUrls.current.has(item.pageUrl)
-    );
-    if (unknownItems.length === 0) return;
+    if (supplementalSearch?.status !== 'done') return;
+    const timer = window.setTimeout(() => {
+      setSupplementalSearch((current) => current?.key === supplementalSearch.key && current.status === 'done' ? null : current);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [supplementalSearch?.key, supplementalSearch?.status, supplementalSearch?.added]);
 
-    let cancelled = false;
-    const resolvePending = async () => {
-      for (const item of unknownItems) {
-        if (cancelled) break;
-        resolvedTopicUrls.current.add(item.pageUrl);
-        try {
-          const res = await window.torrentApi.resolveTopicDetails?.(item.pageUrl);
-          if (cancelled) break;
-          if (res?.ok && res.details) {
-            const { resolution, dynamicRange, magnetUrl } = res.details;
-            if (resolution || dynamicRange || magnetUrl) {
-              setResults((prev) =>
-                prev.map((r) =>
-                  r.id === item.id
-                    ? {
-                        ...r,
-                        resolution: resolution && resolution !== 'unknown' ? resolution : r.resolution,
-                        dynamicRange: dynamicRange && dynamicRange !== 'unknown' ? dynamicRange : r.dynamicRange,
-                        magnetUrl: magnetUrl || r.magnetUrl
-                      }
-                    : r
-                )
-              );
-            }
-          }
-        } catch {
-          // ignore background errors
-        }
+  useEffect(() => {
+    setResultsAtBottom(false);
+    if (!searched || searching || !results.length) return;
+    const scroller = resultsViewportRef.current?.querySelector<HTMLElement>(viewMode === 'grid' ? '.results-grid-container' : '.table-wrap');
+    const checkPosition = () => {
+      if (scroller) {
+        setResultsAtBottom(scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 12);
+      } else {
+        const root = document.documentElement;
+        setResultsAtBottom(window.scrollY + window.innerHeight >= root.scrollHeight - 12);
       }
     };
-
-    void resolvePending();
+    checkPosition();
+    const target: Window | HTMLElement = scroller ?? window;
+    target.addEventListener('scroll', checkPosition, { passive: true });
+    window.addEventListener('resize', checkPosition);
+    const timer = setTimeout(checkPosition, 100);
     return () => {
-      cancelled = true;
+      target.removeEventListener('scroll', checkPosition);
+      window.removeEventListener('resize', checkPosition);
+      clearTimeout(timer);
     };
-  }, [searched, searching, currentPage, pagedResults]);
+  }, [searched, searching, results.length, visible.length, currentPage, viewMode, sharedHeight]);
+
+  useEffect(() => {
+    const scroller = resultsViewportRef.current?.querySelector<HTMLElement>(viewMode === 'grid' ? '.results-grid-container' : '.table-wrap');
+    if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [currentPage, viewMode]);
 
   useEffect(() => {
     if (!searched || searching || pagedResults.length === 0) return;
@@ -491,28 +514,18 @@ export default function App() {
   }, [results, filters.contentTypes, filters.seasons, filters.providers, filters.resolutions]);
 
   const yearsList = useMemo(() => {
-    return uniqueNumbers(
+    return uniqueNumbers([
+      ...(filters.years ?? []),
       relevantResultsForYears
         .flatMap((item) => item.years && item.years.length > 0 ? item.years : (item.year ? [item.year] : []))
-    ).sort((a, b) => b - a);
-  }, [relevantResultsForYears]);
+    ].flat()).sort((a, b) => b - a);
+  }, [relevantResultsForYears, filters.years]);
 
   useEffect(() => {
     if (!hasSeriesInActiveView && (filters.seasons?.length ?? 0) > 0) {
       updateFilter('seasons', []);
     }
   }, [hasSeriesInActiveView, filters.seasons]);
-
-  // Если выбранный ранее год не входит в список доступных, сбрасываем год в "Все"
-  useEffect(() => {
-    if (filters.years?.length && yearsList.length > 0) {
-      if (!filters.years.some((y) => yearsList.includes(y))) {
-        updateFilter('years', []);
-      }
-    } else if (filters.years?.length && yearsList.length === 0) {
-      updateFilter('years', []);
-    }
-  }, [yearsList, filters.years]);
 
   const facets = useMemo(() => {
     return {
@@ -541,11 +554,15 @@ export default function App() {
     const clean = selectedQuery.replace(/\s+/gu, ' ').trim();
     if (clean.length < 3) { setToast('Введите минимум три символа для поиска.'); return; }
     if (requestId.current) await window.torrentApi.cancelSearch(requestId.current);
+    for (const id of supplementalRequestIds.current) void window.torrentApi.cancelSearch(id);
+    supplementalRequestIds.current = [];
     const id = crypto.randomUUID();
     requestId.current = id;
     setQuery(clean);
     setSearchedQuery(clean);
     setFilters(emptyFilters());
+    filterSearchKeys.current.clear();
+    setSupplementalSearch(null);
     setSearching(true);
     setSearched(true);
     setResults([]);
@@ -587,11 +604,78 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const selectedYears = filters.years ?? [];
+    const selectedSeasons = filters.seasons ?? [];
+    if (!searched || searching || !searchedQuery || (!selectedYears.length && !selectedSeasons.length)) {
+      filterSearchKeys.current.clear();
+      setSupplementalSearch(null);
+      return;
+    }
+    const year = selectedYears[0];
+    const season = selectedSeasons[0];
+    const key = `${searchedQuery}|${year ?? ''}|${season ?? ''}|${contentType}|${exact}`;
+    if (filterSearchKeys.current.has(key)) return;
+    filterSearchKeys.current.add(key);
+    const seasonNames = ['первый', 'второй', 'третий', 'четвертый', 'пятый', 'шестой', 'седьмой', 'восьмой', 'девятый', 'десятый'];
+    // Keep the most common Russian and international season formats. Fewer
+    // searches reduce provider/gateway contention substantially.
+    const seasonForms = season ? [...new Set([
+      `${season} сезон`, `сезон ${season}`, `Season ${season}`, `S${String(season).padStart(2, '0')}`,
+      ...(season <= seasonNames.length ? [`${seasonNames[season - 1]} сезон`] : [])
+    ])] : [''];
+    const queries = [...new Set(seasonForms.map((form) => [searchedQuery, year ? String(year) : '', form].filter(Boolean).join(' ')))];
+    const requestIds = queries.map(() => `filter-${crypto.randomUUID()}`);
+    supplementalRequestIds.current = requestIds;
+    setSupplementalSearch({ key, status: 'searching' });
+    let active = true;
+    void Promise.all(queries.map((query, index) => window.torrentApi.search({ requestId: requestIds[index], query, exact: false, contentType, page: 0, recordHistory: false })))
+      .then((responses) => {
+        if (!active) return;
+        const additions = new Map<string, TorrentResult>();
+        const known = new Set(resultsRef.current.map((item) => item.id));
+        for (const response of responses) {
+          for (const item of response.results) {
+            if ((item.seeds ?? 0) > 0 && !known.has(item.id)) additions.set(item.id, item);
+          }
+        }
+        setResults((previous) => {
+          const merged = new Map(previous.map((item) => [item.id, item]));
+          for (const [id, item] of additions) merged.set(id, item);
+          return Array.from(merged.values());
+        });
+        const anyTrackerAnswered = responses.some((response) => response.providerStates.some((state) => state.status === 'ok'));
+        setSupplementalSearch({
+          key,
+          status: anyTrackerAnswered ? 'done' : 'error',
+          added: additions.size,
+          message: anyTrackerAnswered ? undefined : 'Не удалось дозагрузить: подключённые трекеры не ответили.'
+        });
+      })
+      .catch(() => {
+        if (active) setSupplementalSearch({ key, status: 'error', message: 'Не удалось выполнить дозагрузку. Проверьте подключение к трекерам.' });
+      });
+    return () => {
+      active = false;
+      for (const id of requestIds) void window.torrentApi.cancelSearch(id);
+      filterSearchKeys.current.delete(key);
+      if (supplementalRequestIds.current.some((id) => requestIds.includes(id))) supplementalRequestIds.current = [];
+    };
+  }, [searched, searching, searchedQuery, filters.years, filters.seasons, contentType, exact]);
+
   const cancelSearch = async () => {
-    if (requestId.current) await window.torrentApi.cancelSearch(requestId.current);
+    const activeRequestId = requestId.current;
     requestId.current = null;
     setSearching(false);
-    setToast('Поиск отменён.');
+    setSearched(false);
+    setSearchedQuery('');
+    setQuery('');
+    setResults([]);
+    setStates([]);
+    setPage(0);
+    setFilters(emptyFilters());
+    setSupplementalSearch(null);
+    if (activeRequestId) void window.torrentApi.cancelSearch(activeRequestId);
   };
 
   const clearSearchResults = () => {
@@ -599,7 +683,6 @@ export default function App() {
       void window.torrentApi.cancelSearch(requestId.current);
       requestId.current = null;
     }
-    resolvedTopicUrls.current.clear();
     setResults([]);
     setSearched(false);
     setSearching(false);
@@ -607,6 +690,17 @@ export default function App() {
     setFilters(emptyFilters());
     setPage(0);
     setToast('Результаты поиска удалены.');
+  };
+
+  const markEpisodeWatched = (torrentId: string, fileIndex: number) => {
+    const key = `${torrentId}::${fileIndex}`;
+    setWatchedEpisodeKeys((previous) => {
+      if (previous.has(key)) return previous;
+      const next = new Set(previous);
+      next.add(key);
+      try { localStorage.setItem('watchedEpisodeKeys', JSON.stringify(Array.from(next))); } catch { /* local history is optional */ }
+      return next;
+    });
   };
 
   const updateFilter = <K extends keyof FilterState>(key: K, value: FilterState[K]) => setFilters((previous) => ({ ...previous, [key]: value }));
@@ -658,6 +752,19 @@ export default function App() {
     }
 
     const action = settings?.magnetAction || 'ask';
+    const selectedApp = detectedApps.find((app) => app.id === action);
+    const isSeries = item.contentType === 'series' || item.contentType === 'reality';
+    if (isSeries && selectedApp?.type === 'player') {
+      setToast('Получение списка серий из TorrServer…');
+      const listing = await window.torrentApi.getTorrentFiles(magnet, item.title);
+      if (listing.ok && listing.files?.length) {
+        setToast(null);
+        setEpisodePicker({ item, magnet, files: listing.files, player: action });
+        return;
+      }
+      setToast(listing.error || 'Не удалось получить список серий из TorrServer.');
+      return;
+    }
     if (action === 'ask') {
       setMagnetModal({ item, magnet });
     } else {
@@ -685,20 +792,43 @@ export default function App() {
     }
 
     const quickPlayer = settings?.quickPlayerApp || 'ask';
+    if (item.contentType === 'series' || item.contentType === 'reality') {
+      setToast('Получение списка серий из TorrServer…');
+      const listing = await window.torrentApi.getTorrentFiles(magnet, item.title);
+      if (listing.ok && listing.files && listing.files.length > 1) {
+        setToast(null);
+        setEpisodePicker({ item, magnet, files: listing.files, player: quickPlayer });
+        return;
+      }
+    }
     if (quickPlayer === 'ask') {
       setMagnetModal({ item, magnet, onlyPlayers: true });
     } else {
-      const res = await window.torrentApi.openMagnetWith(magnet, quickPlayer, item.title, false);
+      const res = await window.torrentApi.openMagnetWith(magnet, quickPlayer, item.title, false, item.contentType === 'series' || item.contentType === 'reality');
       const appName = detectedApps.find((a) => a.id === quickPlayer)?.name || 'плеере';
       setToast(res.ok ? `Запуск в ${appName}…` : (res.error || 'Ошибка запуска плеера'));
     }
   };
 
+  const handleSelectEpisode = async (fileIndex: number) => {
+    if (!episodePicker) return;
+    const { item, magnet, player, files } = episodePicker;
+    const selectedEpisode = files.find((file) => file.index === fileIndex)?.path.split(/[\\/]/u).pop();
+    setEpisodePicker(null);
+    if (player === 'ask') setMagnetModal({ item, magnet, onlyPlayers: true, fileIndex, selectedEpisode });
+    else {
+      const res = await window.torrentApi.openMagnetWith(magnet, player, item.title, false, true, fileIndex);
+      if (res.ok) markEpisodeWatched(item.id, fileIndex);
+      setToast(res.ok ? 'Запуск выбранной серии…' : (res.error || 'Ошибка запуска серии'));
+    }
+  };
+
   const handleChooseMagnetApp = async (appId: string, remember: boolean) => {
     if (!magnetModal) return;
-    const { magnet, item, onlyPlayers } = magnetModal;
+    const { magnet, item, onlyPlayers, fileIndex } = magnetModal;
     setMagnetModal(null);
-    const res = await window.torrentApi.openMagnetWith(magnet, appId, item.title, false);
+    const res = await window.torrentApi.openMagnetWith(magnet, appId, item.title, false, item.contentType === 'series' || item.contentType === 'reality', fileIndex);
+    if (res.ok && fileIndex !== undefined) markEpisodeWatched(item.id, fileIndex);
     if (remember && settings) {
       if (onlyPlayers) {
         const next = { ...settings, quickPlayerApp: appId };
@@ -723,7 +853,7 @@ export default function App() {
     }
   };
 
-  const handleTitleMouseEnter = (item: TorrentResult, e: React.MouseEvent) => {
+  const handleTitleMouseEnter = (item: TorrentResult, e: React.MouseEvent, showPoster = true) => {
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
     currentHoveredId.current = item.id;
     const clientX = e.clientX;
@@ -736,8 +866,11 @@ export default function App() {
         x: clientX,
         y: clientY,
         url: undefined,
-        loading: true
+        loading: showPoster,
+        showPoster
       });
+
+      if (!showPoster) return;
 
       const url = await window.torrentApi.resolvePoster(item.title, item.year, item.pageUrl, item.contentType);
       if (currentHoveredId.current !== item.id) return;
@@ -988,7 +1121,7 @@ export default function App() {
   return <main className="app-shell">
     <header className="topbar">
       <div className="brand">
-        <span>Поисковик торрентов</span>
+        <span>MediaTorr</span>
       </div>
       <div className="search-section-wrap" ref={searchWrapRef}>
         <button
@@ -1175,9 +1308,27 @@ export default function App() {
         <button className={!exact ? 'selected' : ''} onClick={() => setExact(false)} type="button">Обычный</button>
         <button className={exact ? 'selected' : ''} onClick={() => setExact(true)} type="button">Точный</button>
       </div>
-      {searching && <button className="text-button danger" onClick={() => void cancelSearch()} type="button">Отменить поиск</button>}
-      <StatusSummary providerStates={providerCheckStates} searching={searching} checking={checkingProviders} />
+      {supplementalSearch && (
+        <div className={`supplemental-search-status ${supplementalSearch.status}`} role="status" aria-live="polite">
+          {supplementalSearch.status === 'searching' && <span className="supplemental-search-spinner" />}
+          <span>{supplementalSearch.status === 'searching'
+            ? `Ищем дополнительные раздачи${filters.years?.[0] ? ` за ${filters.years[0]} год` : ''}${filters.seasons?.[0] ? `, сезон ${filters.seasons[0]}` : ''}…`
+            : supplementalSearch.status === 'error'
+              ? supplementalSearch.message
+              : supplementalSearch.added
+                ? `Дозагружено новых раздач: ${supplementalSearch.added}`
+                : 'Дополнительных раздач по выбранным критериям не найдено'}</span>
+        </div>
+      )}
+      <StatusSummary providerStates={providerCheckStates} searching={false} checking={checkingProviders} />
     </section>
+
+    {searching && <div className="search-progress" role="status" aria-live="polite">
+      <span className="search-progress-spinner" />
+      <h2 className="search-progress-title">Поиск «{searchedQuery || query}»...</h2>
+      <p className="search-progress-subtitle">Опрашиваем торрент-трекеры</p>
+      <button className="search-progress-cancel" type="button" onClick={() => void cancelSearch()}>Отменить поиск</button>
+    </div>}
 
     {results.length > 0 && (
       <div className="sticky-controls">
@@ -1198,7 +1349,7 @@ export default function App() {
               }}
             />
             <FilterGroup title="Разрешение видео" values={(['480p', '720p', '1080p', '2160p'] as Resolution[])} labels={resolutionLabels} active={filters.resolutions} onToggle={(value) => updateFilter('resolutions', filters.resolutions.includes(value) ? [] : [value])} />
-            <FilterGroup title="Динамический диапазон" values={(['sdr', 'hdr', 'dolby-vision'] as DynamicRange[])} labels={rangeLabels} active={filters.dynamicRanges} onToggle={(value) => updateFilter('dynamicRanges', filters.dynamicRanges.includes(value) ? [] : [value])} />
+            <FilterGroup title="Динамический диапазон" values={(['sdr', 'hdr'] as DynamicRange[])} labels={{ ...rangeLabels, hdr: 'Dolby Vision / HDR' }} active={filters.dynamicRanges} onToggle={(value) => updateFilter('dynamicRanges', filters.dynamicRanges.includes(value) ? [] : [value])} />
             {availableProviders.length > 0 && (
               <ProviderDropdown
                 providers={availableProviders}
@@ -1318,6 +1469,8 @@ export default function App() {
             activeYear={filters.years?.[0]}
             onSelect={(item) => setDetailTorrent(item)}
             onPlayInPlayer={handlePlayInPlayer}
+            onTitleMouseEnter={(item, event) => handleTitleMouseEnter(item, event, false)}
+            onTitleMouseLeave={handleTitleMouseLeave}
             sharedHeight={sharedHeight}
           />
         ) : (
@@ -1333,13 +1486,13 @@ export default function App() {
         )}
       </div>
     )}
-    {searched && totalPages > 1 && (
+    {searched && totalPages > 1 && resultsAtBottom && (
       <nav className="pagination" aria-label="Страницы результатов">
         <button
           className="page"
           type="button"
           disabled={currentPage === 0}
-          onClick={() => { setPage((p) => Math.max(0, p - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+          onClick={() => setPage((p) => Math.max(0, p - 1))}
           title="Предыдущая страница"
         >
           ‹
@@ -1352,7 +1505,7 @@ export default function App() {
               key={item}
               className={item === currentPage ? 'page active' : 'page'}
               type="button"
-              onClick={() => { setPage(item as number); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              onClick={() => setPage(item as number)}
             >
               {(item as number) + 1}
             </button>
@@ -1362,7 +1515,7 @@ export default function App() {
           className="page"
           type="button"
           disabled={currentPage >= totalPages - 1}
-          onClick={() => { setPage((p) => Math.min(totalPages - 1, p + 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+          onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
           title="Следующая страница"
         >
           ›
@@ -1385,19 +1538,12 @@ export default function App() {
       <EmptyState
         className="empty-not-found"
         icon={
-          <svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="2" y="2" width="20" height="20" rx="3" ry="3" />
-            <line x1="7" y1="2" x2="7" y2="22" />
-            <line x1="17" y1="2" x2="17" y2="22" />
-            <line x1="2" y1="12" x2="22" y2="12" />
-            <line x1="2" y1="7" x2="7" y2="7" />
-            <line x1="2" y1="17" x2="7" y2="17" />
-            <line x1="17" y1="17" x2="22" y2="17" />
-            <line x1="17" y1="7" x2="22" y2="7" />
+          <svg className="empty-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="10.8" cy="10.8" r="6.8" />
+            <path d="m16 16 5 5M8.5 10.8h4.6" />
           </svg>
         }
         title={searchedQuery ? `По запросу «${searchedQuery}» ничего не найдено` : 'Раздачи не найдены'}
-        description="Возможно, фильм ещё не вышел в прокат или на цифровых носителях, либо в названии допущена ошибка. Попробуйте уточнить формулировку или проверьте каталоги позже."
         suggestedQuery={didYouMean}
         onApplySuggestion={(corrected) => {
           setQuery(corrected);
@@ -1405,7 +1551,7 @@ export default function App() {
         }}
       />
     )}
-    {searched && !searching && results.length > 0 && visible.length === 0 && <EmptyState icon="⊘" title="Фильтры скрыли все результаты" description="Сбросьте отдельный фильтр выше или очистите их все." />}
+    {searched && !searching && results.length > 0 && visible.length === 0 && <EmptyState className="empty-not-found" icon={<svg className="empty-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5M8.5 10.8h4.6" /></svg>} title="По выбранным критериям раздач не найдено" />}
     {settingsOpen && settings && (
       <SettingsDialog
         settings={settings}
@@ -1422,12 +1568,14 @@ export default function App() {
     {magnetModal && (
       <MagnetActionModal
         item={magnetModal.item}
+        selectedEpisode={magnetModal.selectedEpisode}
         apps={detectedApps}
         onlyPlayers={magnetModal.onlyPlayers}
         onClose={() => setMagnetModal(null)}
         onSelect={handleChooseMagnetApp}
       />
     )}
+    {episodePicker && <EpisodePickerModal item={episodePicker.item} files={episodePicker.files} watchedEpisodeKeys={watchedEpisodeKeys} onClose={() => setEpisodePicker(null)} onSelect={handleSelectEpisode} />}
     {detailTorrent && (
       <TorrentDetailModal
         item={detailTorrent}
@@ -1435,6 +1583,10 @@ export default function App() {
         onClose={() => setDetailTorrent(null)}
         onOpenMagnet={handleOpenMagnet}
         onToast={setToast}
+        onTorrentDownloaded={(path, title) => {
+          const fileName = path.split(/[\\/]/u).pop() || `${title}.torrent`;
+          setTorrentDownloadNotice({ path, title: fileName });
+        }}
       />
     )}
     {(isRecording || isTranscribing) && (
@@ -1446,8 +1598,37 @@ export default function App() {
       />
     )}
     <PosterTooltip data={hoverPoster} />
-    {toast && <div className="toast" role="status">{toast}</div>}
+    {toast && !torrentDownloadNotice && <div className="toast" role="status">{toast}</div>}
+    {torrentDownloadNotice && <div
+      className="toast torrent-download-toast"
+      role="status"
+      style={{ width: `min(${Math.max(410, Math.min(900, 360 + torrentDownloadNotice.title.length * 7))}px, calc(100vw - 40px))` }}
+    >
+      <div className="torrent-download-copy">
+        <span className="torrent-download-heading">Торрент-файл сохранён</span>
+        <span className="torrent-download-filename" title={torrentDownloadNotice.title}>{torrentDownloadNotice.title}</span>
+      </div>
+      <div className="torrent-download-actions">
+      <button type="button" className="torrent-download-open" onClick={async () => {
+        const result = await window.torrentApi.openTorrentFile(torrentDownloadNotice.path);
+        if (!result.ok) setToast(result.error || 'Не удалось открыть torrent-файл.');
+        setTorrentDownloadNotice(null);
+      }}>Открыть torrent-файл</button>
+      <button type="button" className="torrent-download-close" aria-label="Закрыть уведомление" onClick={() => setTorrentDownloadNotice(null)}>×</button>
+      </div>
+    </div>}
   </main>;
+}
+
+function EpisodePickerModal({ item, files, watchedEpisodeKeys, onClose, onSelect }: { item: TorrentResult; files: TorrentFileOption[]; watchedEpisodeKeys: Set<string>; onClose: () => void; onSelect: (index: number) => void }) {
+  return <div className="modal-backdrop episode-picker-backdrop" role="presentation" onClick={onClose}><section className="magnet-modal episode-picker-modal" role="dialog" aria-modal="true" aria-label="Выбор серии" onClick={(event) => event.stopPropagation()}>
+    <header><div><h2>Выберите серию</h2><div className="magnet-modal-subtitle">{item.title} · {files.length} видеофайлов</div></div><button className="icon-button" type="button" onClick={onClose} aria-label="Закрыть">×</button></header>
+    <div className="magnet-modal-body episode-file-list">{files.map((file) => {
+      const watched = watchedEpisodeKeys.has(`${item.id}::${file.index}`);
+      return <button className="magnet-app-btn" key={`${file.index}:${file.path}`} type="button" onClick={() => onSelect(file.index)}><span className="magnet-app-icon">▶</span><div className="magnet-app-info"><div className="magnet-app-name">{file.path.split(/[\\/]/u).pop()}</div><div className="magnet-app-desc">{file.path}{file.size ? ` · ${(file.size / 1024 ** 3).toFixed(2)} ГБ` : ''}</div></div>{watched && <span className="episode-watched-mark" title="Уже запускали" aria-label="Уже запускали эту серию"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span>Просмотрено</span></span>}</button>;
+    })}</div>
+    <footer><span /><button className="secondary" type="button" onClick={onClose}>Отмена</button></footer>
+  </section></div>;
 }
 
 function StatusSummary({
@@ -1761,12 +1942,16 @@ function ResultsGrid({
   activeYear,
   onSelect,
   onPlayInPlayer,
+  onTitleMouseEnter,
+  onTitleMouseLeave,
   sharedHeight
 }: {
   results: TorrentResult[];
   activeYear?: number;
   onSelect(item: TorrentResult): void;
   onPlayInPlayer(item: TorrentResult): void;
+  onTitleMouseEnter(item: TorrentResult, e: React.MouseEvent): void;
+  onTitleMouseLeave(): void;
   sharedHeight?: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1865,6 +2050,8 @@ function ResultsGrid({
             activeYear={activeYear}
             onSelect={() => onSelect(item)}
             onPlayInPlayer={() => onPlayInPlayer(item)}
+            onTitleMouseEnter={(event) => onTitleMouseEnter(item, event)}
+            onTitleMouseLeave={onTitleMouseLeave}
           />
         ))}
       </div>
@@ -1877,13 +2064,17 @@ function GridCard({
   cardHeight,
   activeYear,
   onSelect,
-  onPlayInPlayer
+  onPlayInPlayer,
+  onTitleMouseEnter,
+  onTitleMouseLeave
 }: {
   item: TorrentResult;
   cardHeight?: number;
   activeYear?: number;
   onSelect(): void;
   onPlayInPlayer(): void;
+  onTitleMouseEnter(e: React.MouseEvent): void;
+  onTitleMouseLeave(): void;
 }) {
   const cacheKey = getPosterCacheKey(item.title, item.year, item.contentType);
   const effectivePoster = item.poster || globalPosterCache.get(cacheKey) || globalPosterCache.get(item.title.toLowerCase()) || null;
@@ -1931,6 +2122,8 @@ function GridCard({
       className="results-grid-card"
       style={cardHeight ? { height: `${cardHeight}px` } : undefined}
       onClick={onSelect}
+      onMouseEnter={onTitleMouseEnter}
+      onMouseLeave={onTitleMouseLeave}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
@@ -2003,7 +2196,7 @@ function GridCard({
           <div className="card-meta-left">
             {item.dynamicRange && item.dynamicRange !== 'unknown' && (
               <span className={`card-range-badge ${item.dynamicRange === 'dolby-vision' ? 'dv' : item.dynamicRange === 'sdr' ? 'sdr' : 'hdr'}`}>
-                {rangeLabels[item.dynamicRange]}
+                {formatRangeBadge(item)}
               </span>
             )}
           </div>
@@ -2028,13 +2221,15 @@ function TorrentDetailModal({
   activeYear,
   onClose,
   onOpenMagnet,
-  onToast
+  onToast,
+  onTorrentDownloaded
 }: {
   item: TorrentResult;
   activeYear?: number;
   onClose(): void;
   onOpenMagnet(item: TorrentResult): void;
   onToast(msg: string): void;
+  onTorrentDownloaded(path: string, title: string): void;
 }) {
   const cacheKey = getRatingCacheKey(item.title, item.year, item.contentType);
   const posterCacheKey = getPosterCacheKey(item.title, item.year, item.contentType);
@@ -2192,7 +2387,7 @@ function TorrentDetailModal({
             </div>
             <div className="tv-spec-item">
               <span className="tv-spec-label">Динамический диапазон</span>
-              <span className="tv-spec-val">{rangeLabels[item.dynamicRange]}</span>
+              <span className="tv-spec-val">{formatRangeBadge(item)}</span>
             </div>
             <div className="tv-spec-item">
               <span className="tv-spec-label">Размер</span>
@@ -2321,7 +2516,8 @@ function TorrentDetailModal({
                 className="tv-btn tv-btn-secondary"
                 onClick={async () => {
                   const res = await window.torrentApi.downloadTorrent(item.torrentUrl!, item.title);
-                  onToast(res.ok ? 'Торрент-файл сохранён.' : res.error || 'Ошибка загрузки .torrent');
+                  if (res.ok && res.path) onTorrentDownloaded(res.path, item.title);
+                  else onToast(res.error || 'Ошибка загрузки .torrent');
                 }}
                 title="Скачать торрент-файл"
               >
@@ -2535,7 +2731,7 @@ function ResultRow({
       </td>
       <td>
         <span className="quality">{resolutionLabels[item.resolution]}</span>
-        <span className="subline">{rangeLabels[item.dynamicRange]}</span>
+        <span className="subline">{formatRangeBadge(item)}</span>
       </td>
       <td><span className="seed">{item.seeds ?? '—'}</span></td>
       <td>{item.sizeLabel}</td>
@@ -2584,24 +2780,47 @@ function ResultRow({
 function PosterTooltip({
   data
 }: {
-  data: { item: TorrentResult; x: number; y: number; url?: string; loading?: boolean } | null;
+  data: { item: TorrentResult; x: number; y: number; url?: string; loading?: boolean; showPoster?: boolean } | null;
 }) {
+  const textOnlyRef = useRef<HTMLDivElement>(null);
+  const [longTextTooltip, setLongTextTooltip] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = textOnlyRef.current;
+    if (!element || data?.showPoster !== false) {
+      setLongTextTooltip(false);
+      return;
+    }
+    const styles = window.getComputedStyle(element);
+    const lineHeight = Number.parseFloat(styles.lineHeight) || 14;
+    const verticalPadding = (Number.parseFloat(styles.paddingTop) || 0) + (Number.parseFloat(styles.paddingBottom) || 0);
+    const lineCount = (element.scrollHeight - verticalPadding) / lineHeight;
+    setLongTextTooltip(lineCount > 2.2);
+  }, [data?.item.id, data?.item.rawTitle, data?.showPoster]);
+
   if (!data) return null;
 
-  const width = Math.min(460, window.innerWidth - 32);
-  const totalHeight = 390;
-  let left = data.x + 18;
-  if (left + width > window.innerWidth - 16) {
-    left = Math.max(16, data.x - width - 18);
-  }
-  let top = data.y - 40;
-  if (top + totalHeight > window.innerHeight - 16) {
-    top = Math.max(16, window.innerHeight - totalHeight - 16);
-  }
-  if (top < 16) top = 16;
+  const isTextOnly = data.showPoster === false;
+  const tooltipText = data.item.rawTitle || data.item.title;
+  const width = isTextOnly ? Math.min(760, window.innerWidth - 40) : Math.min(460, window.innerWidth - 32);
+  const grid = isTextOnly ? document.querySelector<HTMLElement>('.results-grid-container') : null;
+  const cards = grid ? Array.from(grid.querySelectorAll<HTMLElement>('.results-grid-card')) : [];
+  const rightEdge = cards.length ? Math.max(...cards.map((card) => card.getBoundingClientRect().right)) : grid?.getBoundingClientRect().right;
+  const right = rightEdge === undefined ? 20 : Math.max(8, window.innerWidth - rightEdge);
+  let left = isTextOnly ? Math.round((window.innerWidth - width) / 2) : data.x + 18;
+  if (!isTextOnly && left + width > window.innerWidth - 16) left = Math.max(16, data.x - width - 18);
+  let top = isTextOnly ? Math.max(16, window.innerHeight - 64) : data.y - 40;
+  if (!isTextOnly && top + 390 > window.innerHeight - 16) top = Math.max(16, window.innerHeight - 406);
+  if (!isTextOnly && top < 16) top = 16;
 
   return (
-    <div className="poster-tooltip-wrap" style={{ left: `${left}px`, top: `${top}px` }}>
+    <div
+      className={`poster-tooltip-wrap ${isTextOnly ? 'poster-tooltip-fixed-notice' : ''}`}
+      style={isTextOnly
+        ? { right: `${right}px`, bottom: longTextTooltip ? '0px' : '20px', width: 'max-content', maxWidth: `${width}px` }
+        : { left: `${left}px`, top: `${top}px`, maxWidth: `${width}px` }}
+    >
+      {isTextOnly ? <div ref={textOnlyRef} className="poster-tooltip-text-only">{tooltipText}</div> : <>
       {/* Окошко с подробностями раздачи — располагается ВЫШЕ баннера */}
       <div className="poster-tooltip-details">
         <div className="poster-tooltip-details-text">
@@ -2632,18 +2851,21 @@ function PosterTooltip({
           </div>
         </div>
       </div>
+      </>}
     </div>
   );
 }
 
 function MagnetActionModal({
   item,
+  selectedEpisode,
   apps,
   onlyPlayers,
   onClose,
   onSelect
 }: {
   item: TorrentResult;
+  selectedEpisode?: string;
   apps: DetectedApp[];
   onlyPlayers?: boolean;
   onClose: () => void;
@@ -2656,7 +2878,7 @@ function MagnetActionModal({
   const hasDedicatedPlayers = players.length > 0;
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div className="modal-backdrop magnet-action-backdrop" role="presentation" onClick={onClose}>
       <section
         className="magnet-modal"
         role="dialog"
@@ -2676,6 +2898,7 @@ function MagnetActionModal({
         <div className="magnet-modal-body">
           <div className="magnet-release-info">
             <div className="magnet-release-title" title={item.rawTitle}>{item.title}</div>
+            {selectedEpisode && <div className="magnet-release-episode" title={selectedEpisode}>Выбрано: {selectedEpisode}</div>}
             <div className="magnet-release-sub">
               {item.year ?? 'Год не указан'} · {resolutionLabels[item.resolution]} · {item.sizeLabel} · {item.providerName}
             </div>
@@ -3272,76 +3495,175 @@ function SettingsDialog({
 }
 
 function RuTrackerAuthModal({ auth, onClose, onSuccess, onToast }: { auth?: AppSettings['rutrackerAuth']; onClose: () => void; onSuccess: () => Promise<void>; onToast: (msg: string) => void }) {
-  const [cookie, setCookie] = useState(auth?.cookie || '');
   const [username, setUsername] = useState(auth?.username || '');
+  const [password, setPassword] = useState('');
+  const [rememberCredentials, setRememberCredentials] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [capCode, setCapCode] = useState('');
+  const [capSid, setCapSid] = useState<string>();
+  const [capFieldName, setCapFieldName] = useState<string>();
+  const [captchaImage, setCaptchaImage] = useState<string>();
+  const [sessionCookies, setSessionCookies] = useState(auth?.cookie || '');
+  const [sessionUserAgent, setSessionUserAgent] = useState(auth?.userAgent);
   const [loading, setLoading] = useState(false);
-  const [showCookie, setShowCookie] = useState(false);
+  const [gatewayMessage, setGatewayMessage] = useState('');
+  const [gatewayMessageError, setGatewayMessageError] = useState(false);
+  const [gatewayReady, setGatewayReady] = useState(false);
 
-  const handleBrowserLogin = async () => {
-    setLoading(true);
+  useEffect(() => {
+    let active = true;
+    void window.torrentApi.getRuTrackerCredentials().then((saved) => {
+      if (!active || !saved.remember) return;
+      setRememberCredentials(true);
+      if (saved.username) setUsername(saved.username);
+      if (saved.password) setPassword(saved.password);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const persistCredentials = async () => {
     try {
-      const res = await window.torrentApi.openRuTrackerLogin();
-      if (res.ok) {
-        onToast(`Успешный вход в RuTracker${res.username ? ` (${res.username})` : ''}!`);
-        await onSuccess();
-        onClose();
-      } else if (res.error) {
-        onToast(res.error);
-        await onSuccess();
+      const result = await window.torrentApi.saveRuTrackerCredentials({
+        remember: rememberCredentials,
+        username: username.trim(),
+        password
+      });
+      if (!result.ok && result.error) onToast(result.error);
+    } catch {
+      onToast('Не удалось сохранить данные для входа.');
+    }
+  };
+
+  const applyGatewayResponse = (res: Awaited<ReturnType<typeof window.torrentApi.requestRuTrackerAuth>>) => {
+    if (res.cookies) setSessionCookies(res.cookies);
+    if (res.userAgent) setSessionUserAgent(res.userAgent);
+    if (res.status === 'captcha_required') {
+      setGatewayReady(true);
+      setCapSid(res.capSid);
+      setCapFieldName(res.capFieldName);
+      setCaptchaImage(res.captchaImageBase64);
+      setCapCode('');
+      setGatewayMessage(res.errorMessage || 'Введите код с картинки.');
+      setGatewayMessageError(Boolean(res.errorMessage));
+    } else if (res.status === 'ready') {
+      setGatewayReady(true);
+      setCaptchaImage(undefined);
+      setGatewayMessage('');
+      setGatewayMessageError(false);
+    } else if (res.status === 'error') {
+      setGatewayReady(false);
+      setGatewayMessage(res.message || 'Не удалось подключиться к шлюзу авторизации.');
+      setGatewayMessageError(true);
+    }
+    return res;
+  };
+
+  const handleGatewayInit = async () => {
+    setLoading(true);
+    setGatewayMessage('');
+    try {
+      const res = applyGatewayResponse(await window.torrentApi.requestRuTrackerAuth({
+        step: 'init',
+        cookies: sessionCookies || undefined,
+        userAgent: sessionUserAgent
+      }));
+      if (res.status === 'ok' && res.cookies) {
+        const saved = await window.torrentApi.saveRuTrackerAuth({
+          cookie: res.cookies,
+          username: res.username || username,
+          userAgent: res.userAgent || sessionUserAgent
+        });
+        if (saved.ok) {
+          await persistCredentials();
+          onToast(`Вход в RuTracker подтверждён через шлюз${saved.username ? ` (${saved.username})` : ''}.`);
+          await onSuccess();
+          onClose();
+        } else {
+          setGatewayMessage(saved.error || 'Не удалось подтвердить сессию.');
+          setGatewayMessageError(true);
+        }
       }
     } catch {
-      onToast('Ошибка при открытии окна авторизации.');
+      setGatewayMessage('Ошибка соединения со шлюзами авторизации.');
+      setGatewayMessageError(true);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleOpenSystemBrowser = async () => {
-    try {
-      await window.torrentApi.openExternal('https://rutracker.org/forum/index.php');
-      onToast('RuTracker открыт в вашем обычном браузере.');
-    } catch {
-      onToast('Не удалось открыть браузер.');
-    }
-  };
-
-  const handlePasteClipboard = async () => {
-    try {
-      let text = '';
-      if (window.torrentApi.readClipboard) {
-        text = await window.torrentApi.readClipboard();
-      } else {
-        text = await navigator.clipboard.readText();
-      }
-      text = text.trim();
-      if (!text) {
-        onToast('Буфер обмена пуст.');
-        return;
-      }
-      setCookie(text);
-      onToast('✓ Данные из буфера обмена вставлены.');
-    } catch {
-      onToast('Не удалось прочитать буфер обмена.');
-    }
-  };
-
-  const handleSaveCookie = async () => {
-    if (!cookie.trim()) {
-      onToast('Введите Cookie для сохранения.');
+  const handleGatewayLogin = async () => {
+    if (!username.trim() || !password) {
+      setGatewayMessage('Введите логин и пароль от RuTracker.');
+      setGatewayMessageError(true);
       return;
     }
     setLoading(true);
+    setGatewayMessage('');
     try {
-      const res = await window.torrentApi.saveRuTrackerAuth({ cookie, username });
-      if (res.ok) {
-        onToast(`Данные авторизации RuTracker сохранены!${res.username ? ` (${res.username})` : ''}`);
-        await onSuccess();
-        onClose();
+      let loginCookies = sessionCookies || undefined;
+      let loginUserAgent = sessionUserAgent;
+      if (!gatewayReady) {
+        const initResponse = applyGatewayResponse(await window.torrentApi.requestRuTrackerAuth({
+          step: 'init',
+          cookies: loginCookies,
+          userAgent: loginUserAgent
+        }));
+        if (initResponse.status === 'captcha_required' || initResponse.status === 'error') {
+          if (initResponse.status === 'error') {
+            setGatewayMessage(initResponse.message || 'Не удалось подключиться к шлюзу авторизации.');
+            setGatewayMessageError(true);
+          }
+          return;
+        }
+        loginCookies = initResponse.cookies || loginCookies;
+        loginUserAgent = initResponse.userAgent || loginUserAgent;
+        if (initResponse.status === 'ok' && initResponse.cookies) {
+          const saved = await window.torrentApi.saveRuTrackerAuth({
+            cookie: initResponse.cookies,
+            username: initResponse.username || username.trim(),
+            userAgent: initResponse.userAgent || sessionUserAgent
+          });
+          if (saved.ok) {
+            await persistCredentials();
+            onToast('Вход в RuTracker подтверждён через шлюз' + (saved.username ? ' (' + saved.username + ')' : '') + '.');
+            await onSuccess();
+            onClose();
+            return;
+          }
+        }
+      }
+      const res = applyGatewayResponse(await window.torrentApi.requestRuTrackerAuth({
+        step: 'login',
+        username: username.trim(),
+        password,
+        capSid,
+        capCode: capCode.trim(),
+        capFieldName,
+        cookies: loginCookies,
+        userAgent: loginUserAgent
+      }));
+      if (res.status === 'ok' && res.cookies) {
+        const saved = await window.torrentApi.saveRuTrackerAuth({
+          cookie: res.cookies,
+          username: res.username || username.trim(),
+          userAgent: res.userAgent || sessionUserAgent
+        });
+        if (saved.ok) {
+          await persistCredentials();
+          onToast(`Вход в RuTracker подтверждён через шлюз${saved.username ? ` (${saved.username})` : ''}.`);
+          await onSuccess();
+          onClose();
+        } else {
+          setGatewayMessage(saved.error || 'Не удалось подтвердить сессию.');
+          setGatewayMessageError(true);
+        }
       } else {
-        onToast(res.error || 'Не удалось сохранить авторизацию');
+        setGatewayMessage(res.message || res.errorMessage || 'Не удалось войти в RuTracker.');
+        setGatewayMessageError(true);
       }
     } catch {
-      onToast('Ошибка сохранения данных авторизации.');
+      setGatewayMessage('Ошибка связи со шлюзом авторизации.');
+      setGatewayMessageError(true);
     } finally {
       setLoading(false);
     }
@@ -3351,8 +3673,10 @@ function RuTrackerAuthModal({ auth, onClose, onSuccess, onToast }: { auth?: AppS
     setLoading(true);
     try {
       await window.torrentApi.clearRuTrackerAuth();
-      setCookie('');
       setUsername('');
+      setPassword('');
+      setSessionCookies('');
+      setSessionUserAgent(undefined);
       onToast('Вы вышли из RuTracker.');
       await onSuccess();
     } finally {
@@ -3382,85 +3706,48 @@ function RuTrackerAuthModal({ auth, onClose, onSuccess, onToast }: { auth?: AppS
           </div>
         </div>
 
-        <div className="setting-block">
-          <h3>Способ 1: Вход через окно программы</h3>
-          <p className="hint">
-            Откроется официальная страница входа RuTracker. Проверка безопасности («Один момент...») проходит автоматически за 1–2 секунды без блокировок. Введите ваш логин и пароль RuTracker и нажмите кнопку «Вход». Окно автоматически закроется, и авторизация сохранится.
-          </p>
-          <button className="primary auth-action-btn" type="button" onClick={() => void handleBrowserLogin()} disabled={loading}>
-            {loading ? 'Ожидание входа…' : '🔑 Открыть окно авторизации'}
-          </button>
-        </div>
-
-        <div className="setting-block">
-          <h3>Способ 2: Вход через ваш обычный браузер и Cookie (100% надёжно)</h3>
-          <p className="hint">
-            Войдите на RuTracker в вашем обычном браузере (Chrome / Edge / Яндекс / Opera) под своим логином и паролем, затем вставьте Cookie сюда:
-          </p>
-          <div style={{ display: 'flex', gap: '8px', marginTop: '10px', marginBottom: '10px' }}>
-            <button className="secondary" type="button" onClick={() => void handleOpenSystemBrowser()} style={{ flex: 1, padding: '8px 12px', fontSize: '12.5px' }}>
-              🌐 Открыть RuTracker в браузере
-            </button>
-            <button className="secondary" type="button" onClick={() => void handlePasteClipboard()} style={{ flex: 1, padding: '8px 12px', fontSize: '12.5px' }}>
-              📋 Вставить из буфера обмена
-            </button>
+        {!auth?.authorized && <div className="setting-block">
+          {gatewayMessage && <p className={`hint ${gatewayMessageError ? 'red' : ''}`} role="status">{gatewayMessage}</p>}
+          <div className="form-field">
+            <label>Логин RuTracker:</label>
+            <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
           </div>
           <div className="form-field">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
-              <label style={{ margin: 0 }}>Строка Cookie (bb_data, bb_session или вся скопированная таблица):</label>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => setShowCookie((prev) => !prev)}
-                style={{ padding: '2px 8px', fontSize: '12px', color: '#60a5fa', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                title={showCookie ? 'Замаскировать строку Cookie' : 'Показать значение Cookie'}
-              >
-                {showCookie ? '👁️ Скрыть Cookie' : '👁️‍🗨️ Показать Cookie'}
+            <label>Пароль:</label>
+            <div className="password-input-wrap">
+              <input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+              <button className="password-visibility" type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'} title={showPassword ? 'Скрыть пароль' : 'Показать пароль'}>
+                {showPassword ? '◉' : '◎'}
               </button>
             </div>
-            <textarea
-              value={cookie}
-              onChange={(e) => setCookie(e.target.value)}
-              placeholder="Вставьте сюда bb_data, bb_session или просто скопируйте всю таблицу из вкладки Cookies (Ctrl+A -> Ctrl+C)"
-              rows={3}
-              className={showCookie ? '' : 'masked-cookie'}
-            />
           </div>
-          <div className="form-field">
-            <label>Имя пользователя (необязательно):</label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Ваш логин на RuTracker"
-            />
-          </div>
+          <label className="remember-credentials"><input type="checkbox" checked={rememberCredentials} onChange={(event) => {
+            const checked = event.target.checked;
+            setRememberCredentials(checked);
+            if (!checked) void window.torrentApi.saveRuTrackerCredentials({ remember: false }).catch(() => {});
+          }} /> Запомнить логин и пароль</label>
+          {captchaImage && (
+            <div className="form-field">
+              <label>Проверочный код:</label>
+              <img src={captchaImage} alt="Капча RuTracker" style={{ maxWidth: '240px', height: 'auto', display: 'block', marginBottom: '8px' }} />
+              <input value={capCode} onChange={(e) => setCapCode(e.target.value)} autoComplete="off" />
+              <button className="text-button" type="button" onClick={() => void handleGatewayInit()} disabled={loading}>
+                Обновить капчу
+              </button>
+            </div>
+          )}
           <div className="auth-btn-row">
-            <button className="primary" type="button" onClick={() => void handleSaveCookie()} disabled={loading || !cookie.trim()}>
-              💾 Сохранить Cookie
+            <button className="primary" type="button" onClick={() => void handleGatewayLogin()} disabled={loading || !username.trim() || !password}>
+              {loading ? 'Вход…' : 'Войти'}
             </button>
-            {auth?.authorized && (
-              <button className="text-button danger" type="button" onClick={() => void handleLogout()} disabled={loading}>
-                Выйти из аккаунта
-              </button>
-            )}
           </div>
+        </div>}
 
-          <details style={{ marginTop: '14px', background: '#141414', padding: '10px 12px', borderRadius: '6px', border: '1px solid #333333', fontSize: '12px', color: '#a3a3a3' }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 600, color: '#ffffff' }}>
-              💡 Инструкция: как скопировать Cookie из браузера за 10 секунд
-            </summary>
-            <div style={{ paddingLeft: '4px', marginTop: '8px', lineHeight: '1.6' }}>
-              <ol style={{ paddingLeft: '18px' }}>
-                <li>В вашем обычном браузере (Chrome / Edge / Яндекс) откройте <b>RuTracker</b>, где вы авторизованы.</li>
-                <li>Нажмите клавишу <b>F12</b> → перейдите во вкладку <b>«Приложение» (Application)</b> или <b>«Хранилище» (Storage)</b>.</li>
-                <li>Слева в меню раскройте раздел <b>«Файлы cookie» (Cookies)</b> → выберите <b>rutracker.org</b> (или зеркало, если используете: <i>rutracker.net</i>, <i>rutracker.nl</i>).</li>
-                <li>Кликните по любой строке в таблице справа, нажмите <b>Ctrl+A</b> (выделить всё) и <b>Ctrl+C</b> (скопировать). Либо просто скопируйте значение строки <code>bb_session</code> или <code>bb_data</code>.</li>
-                <li>Вернитесь сюда и нажмите <b>«Вставить из буфера обмена»</b> → <b>«Сохранить Cookie»</b>.</li>
-              </ol>
-            </div>
-          </details>
-        </div>
+        {auth?.authorized && <div className="setting-block">
+          <button className="secondary logout-button" type="button" onClick={() => void handleLogout()} disabled={loading}>
+            {loading ? 'Выход…' : 'Выйти'}
+          </button>
+        </div>}
 
         <footer>
           <div />
@@ -3485,7 +3772,7 @@ function AppLogo({ size = 34 }: { size?: number }) {
   return (
     <img
       src="./icon.png"
-      alt="Поисковик торрентов"
+      alt="MediaTorr"
       width={size}
       height={size}
       style={{ display: 'block', borderRadius: '8px', objectFit: 'contain' }}

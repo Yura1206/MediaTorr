@@ -1,6 +1,6 @@
 {
   "name": "torrent-navigator",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Настольный поиск публично доступных торрент-раздач",
   "main": "dist/main/main/index.js",
@@ -14,9 +14,9 @@
     "build:renderer": "vite build",
     "build:main": "tsc -p tsconfig.main.json",
     "build": "npm run typecheck && npm run test && npm run build:renderer && npm run build:main",
-    "dist": "powershell -Command \"Stop-Process -Name 'Поисковик*' -Force -ErrorAction SilentlyContinue\" && npm run build && electron-builder --win portable dir && node scripts/organize_dist.js",
-    "dist:dir": "powershell -Command \"Stop-Process -Name 'Поисковик*' -Force -ErrorAction SilentlyContinue\" && npm run build && electron-builder --win dir && node scripts/organize_dist.js",
-    "dist:portable": "powershell -Command \"Stop-Process -Name 'Поисковик*' -Force -ErrorAction SilentlyContinue\" && npm run build && electron-builder --win portable dir && node scripts/organize_dist.js",
+    "dist": "powershell -Command \"Stop-Process -Name 'MediaTorr*' -Force -ErrorAction SilentlyContinue\" && npm run build && electron-builder --win portable dir && node scripts/organize_dist.js",
+    "dist:dir": "powershell -Command \"Stop-Process -Name 'MediaTorr*' -Force -ErrorAction SilentlyContinue\" && npm run build && electron-builder --win dir && node scripts/organize_dist.js",
+    "dist:portable": "powershell -Command \"Stop-Process -Name 'MediaTorr*' -Force -ErrorAction SilentlyContinue\" && npm run build && electron-builder --win portable dir && node scripts/organize_dist.js",
     "start": "electron ."
   },
   "dependencies": {
@@ -42,7 +42,7 @@
   },
   "build": {
     "appId": "ru.torrentnavigator.app",
-    "productName": "Поисковик торрентов",
+    "productName": "MediaTorr",
     "compression": "maximum",
     "electronLanguages": [
       "ru",
@@ -78,10 +78,10 @@
       "target": [
         "portable"
       ],
-      "artifactName": "Поисковик торрентов.${ext}"
+      "artifactName": "MediaTorr.${ext}"
     },
     "portable": {
-      "artifactName": "Поисковик торрентов.${ext}"
+      "artifactName": "MediaTorr.${ext}"
     }
   }
 }

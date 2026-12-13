@@ -4,8 +4,8 @@ import { emptyFilters, filterResults, sortResults } from './filter-engine';
 import {
   cleanAndDeduplicateVoices,
   correlateSeasonAndYear,
-  detectContentType, exactTitleMatches, extractDnFromMagnet, extractDynamicRange, extractResolution,
-  extractSeason, extractSeasons, extractStudios, isVideoRelease, normalTitleMatches, parseSizeBytes, parseTopicHtml,
+  detectContentType, exactTitleMatches, extractDnFromMagnet, extractDynamicRange, extractDynamicRangeSignals, extractResolution,
+  extractSeason, extractSeasons, extractStudios, extractTorrentNames, extractTorrentRootName, isVideoRelease, normalTitleMatches, parseSizeBytes, parseTopicHtml,
   parseTrackerVoiceTags, russianLanguageStatus, titleFromRelease
 } from './metadata';
 
@@ -17,6 +17,21 @@ describe('метаданные релизов', () => {
   it('сравнивает точное название без учёта регистра', () => {
     expect(exactTitleMatches('  ИНТЕРСТЕЛЛАР ', base())).toBe(true);
     expect(exactTitleMatches('interstellar', base())).toBe(true);
+  });
+  it('не подмешивает франшизу с похожим названием, если отличается ключевое слово', () => {
+    const park = base({ title: 'Парк Юрского периода 2', alternativeTitles: ['Jurassic Park 2'], rawTitle: 'Парк Юрского периода 2 / Jurassic Park 2 (1997) UHD 2160p' });
+    expect(normalTitleMatches('Мир Юрского периода 2', park)).toBe(false);
+  });
+  it('распознаёт Comedy Club и названия шоу как шоу для фильтра типа контента', () => {
+    for (const title of ['Comedy Club 2025', 'Камеди Клаб. Выпуск 120', 'Уральские пельмени (2024)', 'Шоу Звёзды в джунглях']) {
+      expect(detectContentType(title)).toBe('reality');
+    }
+  });
+  it('распознаёт названия из пользовательского словаря шоу без ложного срабатывания по общим словам', () => {
+    for (const title of ['Звёзды в Африке (2023) сезон 2', 'Сокровища императора 2024', 'Суперниндзя. Дети (2025)', 'Орёл и решка. Кругосветка']) {
+      expect(detectContentType(title)).toBe('reality');
+    }
+    expect(detectContentType('Битва за Москву (фильм)')).toBe('movie');
   });
   it('не считает часть более длинного названия точным совпадением', () => {
     const dune = base({ title: 'Дюна: Часть вторая', alternativeTitles: [], rawTitle: 'Дюна: Часть вторая (2024) WEB-DL 1080p' });
@@ -41,6 +56,7 @@ describe('метаданные релизов', () => {
     expect(extractResolution('640x360 WEBRip')).toBe('360p');
     expect(extractResolution('Викинги [1-6 сезон] (2013-2019) WEB-DLRip')).toBe('720p');
     expect(extractResolution('1920x804, ~958 Kbps')).toBe('1080p');
+    expect(extractResolution('FilmScanRip, [исходник: UHD 2160p], Видео AVC/H.264 1024x576')).toBe('576p');
   });
   it('различает SDR, HDR и варианты HDR, по умолчанию помечает как SDR', () => {
     expect(extractDynamicRange('WEB-DL SDR')).toBe('sdr');
@@ -50,6 +66,16 @@ describe('метаданные релизов', () => {
     expect(extractDynamicRange('Dolby Vision 2160p')).toBe('dolby-vision');
     expect(extractDynamicRange('BDRip 1080p')).toBe('sdr');
     expect(extractDynamicRange('WEB-DL 720p')).toBe('sdr');
+    expect(extractDynamicRange('BDRemux 2160p MPEG-H HEVC, 50.8 Мбит/с, 3840x2160, 10 бит')).toBe('hdr');
+    expect(extractDynamicRange('BDRemux 2160p HEVC, ~ 50 Мбит/с, 3840x2160')).toBe('hdr');
+    expect(extractDynamicRange('BDRemux 2160p HEVC SDR')).toBe('sdr');
+    expect(extractDynamicRange('WEB-DL 2160p HEVC')).toBe('sdr');
+    expect(extractDynamicRange('Фильм 2160p HDR | D, P, DV')).toBe('hdr');
+    expect(extractDynamicRange('Фильм 2160p DV HDR10')).toBe('dolby-vision');
+    expect(extractDynamicRange('2160p HDR10 HEVC Main10 P8')).toBe('hdr10');
+    expect(extractDynamicRangeSignals('2160p HDR10 HEVC Main10 P8')).toEqual({ sdr: false, hdr: true, dolbyVision: false });
+    expect(extractDynamicRangeSignals('WEB-DL 2160p DV HDR10')).toEqual({ sdr: false, hdr: true, dolbyVision: true });
+    expect(extractDynamicRangeSignals('WEB-DL 2160p Dolby Vision')).toEqual({ sdr: false, hdr: false, dolbyVision: true });
   });
   it('извлекает сезоны, части и студии', () => {
     expect(extractSeason('S03 1-8')).toBe(3);
@@ -90,6 +116,7 @@ describe('метаданные релизов', () => {
     expect(isVideoRelease('Дюна: Часть вторая [EPUB, FB2]')).toBe(false);
     expect(isVideoRelease('Adobe Photoshop Portable')).toBe(false);
     expect(isVideoRelease('Налево от лифта (1988) DVDRip')).toBe(true);
+    expect(isVideoRelease('Парк Юрского периода / Jurassic Park (1993) FilmScanRip D P')).toBe(true);
     // Проверка музыки и аудиоальбомов (Михей и Джуманджи MP3, FLAC и т.п.)
     expect(isVideoRelease('Михей и Джуманджи - Смысл прост (2003) MP3')).toBe(false);
     expect(isVideoRelease('Михей и Джуманджи - Сука Любовь [3 издания] (1999-2005) FLAC')).toBe(false);
@@ -128,6 +155,18 @@ describe('фильтрация и сортировка', () => {
     expect(filterResults(items, { ...emptyFilters(), contentTypes: ['series'] }).map((i) => i.id)).toEqual(['nnm:1']);
     expect(filterResults(items, { ...emptyFilters(), contentTypes: ['reality'] }).map((i) => i.id)).toEqual(['rutracker:1']);
   });
+  it('фильтр HDR включает Dolby Vision и HDR10 вместе', () => {
+    const hdr = base({ id: 'hdr', dynamicRange: 'hdr10' });
+    const dv = base({ id: 'dv', dynamicRange: 'dolby-vision' });
+    const sdr = base({ id: 'sdr', dynamicRange: 'sdr' });
+    expect(filterResults([hdr, dv, sdr], { ...emptyFilters(), dynamicRanges: ['hdr'] }).map((item) => item.id)).toEqual(['hdr', 'dv']);
+  });
+  it('сортировка по релевантности чередует источники в одном уровне совпадения', () => {
+    const rutorSecond = base({ id: 'rutor:2', relevance: 100, seeds: 30 });
+    const tracker = base({ id: 'rutracker:1', providerId: 'rutracker', providerName: 'RuTracker', relevance: 100, seeds: 5 });
+    const rutorFirst = base({ id: 'rutor:3', relevance: 100, seeds: 40 });
+    expect(sortResults([rutorSecond, tracker, rutorFirst], { field: 'relevance', direction: 'desc' }).map((item) => item.id)).toEqual(['rutor:3', 'rutracker:1', 'rutor:2']);
+  });
   it('фильтрует результаты по выбранному году выхода', () => {
     const filters = { ...emptyFilters(), years: [2014] };
     expect(filterResults([film, unknown], filters).map((item) => item.id)).toEqual(['rutor:1']);
@@ -148,6 +187,44 @@ describe('фильтрация и сортировка', () => {
 });
 
 describe('parseTopicHtml', () => {
+  it('берёт разрешение из видео текущей раздачи, игнорируя связанные релизы', () => {
+    const html = '<html><body><h1>Парк Юрского периода / Jurassic Park (1993) FilmScanRip</h1>' +
+      '<b>Видео:</b> AVC/H.264, 1024x576 (16:9), 23.976 fps' +
+      '<div>MediaInfo Video<br>Width: 1 024 pixels<br>Height: 576 pixels<br>Color primaries: BT.709</div>' +
+      '<h2>Связанные раздачи</h2><a>Парк Юрского периода UHD BDRip 2160p HDR Dolby Vision.mkv</a>' +
+      '</body></html>';
+    const details = parseTopicHtml(html);
+    expect(details.resolution).toBe('576p');
+    expect(details.dynamicRange).toBe('sdr');
+  });
+
+  it('извлекает динамический диапазон из имени видеофайла темы', () => {
+    const details = parseTopicHtml('<html><body><div>Jurassic.Park.1993.UHD.BluRay.2160p.HDR.mkv</div></body></html>');
+    expect(details.dynamicRange).toBe('hdr');
+  });
+
+  it('читает корневое имя из бинарного заголовка torrent-файла', () => {
+    const name = 'Мир Юрского периода (Коллекция) UHD HDR';
+    const nameBytes = Buffer.from(name, 'utf8');
+    const prefix = Buffer.from('d4:infod8:');
+    const field = Buffer.concat([Buffer.from('4:name' + nameBytes.length + ':'), nameBytes]);
+    const bytes = Buffer.concat([prefix, field, Buffer.from('6:pieces')]);
+    expect(extractTorrentRootName(bytes)).toBe(name);
+  });
+
+  it('извлекает HDR и DV маркеры из имён файлов внутри многосоставного torrent', () => {
+    const bstr = (value: string) => Buffer.concat([Buffer.from(`${Buffer.byteLength(value, 'utf8')}:`), Buffer.from(value, 'utf8')]);
+    const root = 'MobLand.S02.ATV.DV.HDR.WEB-DL.2160p';
+    const file = 'MobLand.S02E01.ATV.DV.HDR.WEB-DL.2160p.mkv';
+    const bytes = Buffer.concat([
+      Buffer.from('d4:infod5:filesld6:lengthi1e4:pathl'), bstr(file),
+      Buffer.from('eee4:name'), bstr(root), Buffer.from('6:pieces0:ee')
+    ]);
+    const names = extractTorrentNames(bytes);
+    expect(names).toEqual([root, file]);
+    expect(extractDynamicRangeSignals(names.join(' '))).toEqual({ sdr: false, hdr: true, dolbyVision: true });
+  });
+
   it('извлекает magnet, озвучку/перевод, разрешение и динамический диапазон со страницы раздачи', () => {
     const sampleHtml = `
       <html>
@@ -166,7 +243,7 @@ describe('parseTopicHtml', () => {
     expect(details.magnetUrl).toBe('magnet:?xt=urn:btih:96A02183B6C6B117D7DD94022CF7C99770C98296&dn=test');
     expect(details.translations).toContain('Дублированный (Cinema Tone Production)');
     expect(details.resolution).toBe('2160p');
-    expect(details.dynamicRange).toBe('sdr');
+    expect(details.dynamicRange).toBeUndefined();
   });
 
   it('очищает и дедуплицирует списки переводов и озвучек', () => {

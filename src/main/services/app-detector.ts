@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { execSync, spawn } from 'node:child_process';
+import { execSync, spawn, type ChildProcess } from 'node:child_process';
 import { shell } from 'electron';
-import type { DetectedApp } from '../../shared/types';
+import type { DetectedApp, TorrentFileOption } from '../../shared/types';
+import { stopManagedProcess } from '../lib/managed-process';
 
 interface CandidateDefinition {
   id: string;
@@ -216,6 +217,13 @@ const TORRSERVER_EXE_NAMES = [
 export class AppDetector {
   private cachedApps: DetectedApp[] | null = null;
   private torrServerExe: string | null = null;
+  private managedTorrServer: ChildProcess | null = null;
+
+  stopManagedTorrServer(): boolean {
+    const child = this.managedTorrServer;
+    this.managedTorrServer = null;
+    return stopManagedProcess(child);
+  }
 
   async isTorrServerRunning(): Promise<boolean> {
     try {
@@ -397,6 +405,13 @@ export class AppDetector {
         detached: true,
         stdio: 'ignore'
       });
+      this.managedTorrServer = child;
+      child.once('exit', () => {
+        if (this.managedTorrServer === child) this.managedTorrServer = null;
+      });
+      child.once('error', () => {
+        if (this.managedTorrServer === child) this.managedTorrServer = null;
+      });
       child.unref();
 
       for (let i = 0; i < 15; i++) {
@@ -411,10 +426,31 @@ export class AppDetector {
     return false;
   }
 
+  async getTorrentFiles(magnetUrl: string, title?: string): Promise<{ ok: boolean; files?: TorrentFileOption[]; error?: string }> {
+    if (!magnetUrl.startsWith('magnet:')) return { ok: false, error: 'Некорректная magnet-ссылка' };
+    if (!await this.ensureTorrServerRunning()) return { ok: false, error: 'TorrServer не запущен или недоступен.' };
+    try {
+      const base = 'http://127.0.0.1:8090';
+      const addedResponse = await fetch(`${base}/torrents`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'add', link: magnetUrl, title, save_to_db: false }), signal: AbortSignal.timeout(15_000) });
+      if (!addedResponse.ok) throw new Error(`TorrServer вернул HTTP ${addedResponse.status}`);
+      let status = await addedResponse.json() as { hash?: string; file_stats?: Array<{ id?: number; path?: string; length?: number }> };
+      for (let attempt = 0; attempt < 10 && !(status.file_stats?.length); attempt++) {
+        if (!status.hash) break;
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const response = await fetch(`${base}/torrents`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'get', hash: status.hash }), signal: AbortSignal.timeout(5000) });
+        if (response.ok) status = await response.json() as typeof status;
+      }
+      const files = (status.file_stats ?? []).filter((file) => file.path && /\.(?:mkv|mp4|avi|mov|m4v|ts|m2ts|webm)$/iu.test(file.path)).map((file, index) => ({ index: file.id ?? index, path: file.path!, size: file.length }));
+      return files.length ? { ok: true, files } : { ok: false, error: 'TorrServer пока не получил список видеофайлов раздачи.' };
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'Не удалось получить файлы из TorrServer.' }; }
+  }
+
   async openMagnetWith(
     magnetUrl: string,
     appId: string,
-    title?: string
+    title?: string,
+    series = false,
+    fileIndex?: number
   ): Promise<{ ok: boolean; error?: string }> {
     if (!magnetUrl.startsWith('magnet:')) {
       return { ok: false, error: 'Некорректная magnet-ссылка' };
@@ -453,7 +489,11 @@ export class AppDetector {
         };
       }
 
-      const streamUrl = `http://127.0.0.1:8090/stream?link=${encodeURIComponent(magnetUrl)}${title ? `&title=${encodeURIComponent(title)}` : ''}&play`;
+      const streamUrl = fileIndex !== undefined
+        ? `http://127.0.0.1:8090/stream?link=${encodeURIComponent(magnetUrl)}&index=${fileIndex}&play`
+        : series
+          ? `http://127.0.0.1:8090/stream/${encodeURIComponent(title || 'series')}.m3u?link=${encodeURIComponent(magnetUrl)}&m3u`
+        : `http://127.0.0.1:8090/stream?link=${encodeURIComponent(magnetUrl)}${title ? `&title=${encodeURIComponent(title)}` : ''}&play`;
 
       if (appId === 'player:torrserver-browser') {
         try {

@@ -48,6 +48,31 @@ const STUDIO_PATTERNS: Array<[RegExp, string]> = [
   [bound('(?:cp[- ]digital|ср-диджитал)'), 'CP-Digital']
 ];
 
+// Known Russian unscripted/reality programmes. Match whole normalized phrases,
+// so generic words like «битва», «шоу» or «голос» do not classify unrelated titles.
+const REALITY_SHOW_TITLES = [
+  'Звёзды в Африке', 'Новые звёзды в Африке', 'Звёзды в джунглях', 'Выжить в Дубае', 'Выжить в Самарканде', 'Выжить в Стамбуле',
+  'Сокровища императора', 'Титаны', 'Вызов', 'Последний герой', 'Выживалити', 'Суперниндзя', 'Суперниндзя. Дети', 'Прятки',
+  'Остров сокровищ. Знаки судьбы', 'Большой куш', 'Мастер игры', 'Погоня', 'Тайный миллионер', 'Три острова', 'Фактор страха',
+  'Форт Боярд', 'Пацанки', 'Большие девочки', 'Четыре свадьбы', 'Четыре дачи', 'Четыре жены', 'Дом-2', 'Беременна в 16',
+  'Мама в 16', 'Чадо из ада', 'Ждули', 'Моя свекровь — монстр', 'Селянка-горожанка', 'Холостяк', 'Невеста. Экстра любовь',
+  'Влюбись, если сможешь', 'Сердце Ивлеевой', 'Сердце Клавы', 'Ставка на любовь', 'Свадьба вслепую', 'Богиня свиданий',
+  'Богиня шопинга', 'Большое переселение', 'Ревизорро', 'Новый Ревизорро', 'Охотники', 'Решала', 'Найди по ID', 'Адская кухня',
+  'Адский шеф', 'Битва шефов', 'Молодые ножи', 'Кондитер', 'Король десертов', 'На ножах', 'Чёрный список: На кухне',
+  'Домохозяйки против шефов', 'Русский шеф', 'Сладкий мир', 'Битва пикников', 'ПроСТО кухня', 'Маска', 'Шоу Аватар', 'Голос',
+  'Голос. Дети', 'Голос. Уже не дети', 'Ну-ка, все вместе!', 'Суперстар! Возвращение', 'ВИА Суперстар!', 'Ты супер!', 'Конфетка',
+  'Музыкальная интуиция', 'Ярче звёзд', 'Фантастика', 'Три аккорда', 'Точь-в-точь', 'Две звезды. Отцы и дети', 'Ледниковый период',
+  'Новые танцы', 'Битва поколений', 'Поймай меня, если сможешь', 'Синяя птица', 'Удивительные люди', 'Comedy Club',
+  'Однажды в России', 'Stand Up', 'Женский стендап', 'Открытый микрофон', 'Импровизация', 'Импровизаторы', 'Шоу Воли', 'Игра',
+  'Концерты', 'Звёзды', 'Лига городов', 'Уральские пельмени', 'КВН', 'Битва экстрасенсов', 'Новая битва экстрасенсов',
+  'Экстрасенсы. Битва сильнейших', 'Экстрасенсы. Реванш', 'Место силы', 'Экстра Такси', 'Человек-невидимка', 'Гадалка', 'Слепая',
+  'Вернувшиеся', 'Что? Где? Когда?', 'Своя игра', 'Кто хочет стать миллионером?', 'Поле чудес', 'Сто к одному', 'Пятеро на одного',
+  'Слабое звено', 'Назад в будущее', 'Полный блэкаут', 'Обратный отсчёт', 'Близкие люди', 'Привет, Андрей!', 'Песни от всей души',
+  'Малахов', 'Прямой эфир', 'Пусть говорят', 'Мужское / Женское', 'Давай поженимся!', 'Модный приговор', 'Секрет на миллион',
+  'Звёзды сошлись', 'ДНК', 'За гранью', 'Ты не поверишь!', 'Жди меня', 'Квартирный вопрос', 'Дачный ответ', 'Большая переделка',
+  'Орёл и решка', 'Мир наизнанку', 'Гастротур', 'Поедем, поедим!', 'Живая еда', 'Чудо техники'
+].map((title) => title.toLocaleLowerCase('ru-RU').replace(/[ё]/gu, 'е').replace(/[–—]/gu, '-'));
+
 export const normaliseText = (value: string): string =>
   value.toLocaleLowerCase('ru-RU').replace(/[ё]/g, 'е').replace(/[«»'"`]/g, '').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
 
@@ -124,6 +149,19 @@ export function normalTitleMatches(query: string, item: { title: string; alterna
   const altWords = item.alternativeTitles.flatMap((alt) => normaliseText(alt).split(/[^\p{L}\p{N}]+/u).filter(Boolean));
   const hasCyrillicTitle = /[\u0400-\u04FF]/u.test(normTitle);
 
+  // For a Cyrillic query/title, require the query words in the same order and
+  // adjacent. This prevents another franchise with a shared subtitle word later
+  // in its title (e.g. «Парк ... Затерянный мир») from matching «Мир ...».
+  if (hasCyrillicTitle && words.filter((word) => /[\u0400-\u04FF]/u.test(word)).length > 1) {
+    const cyrillicQuery = words.filter((word) => /[\u0400-\u04FF]/u.test(word));
+    const cyrillicTitleWords = titleWords.filter((word) => /[\u0400-\u04FF]/u.test(word));
+    const orderedPhraseMatches = cyrillicTitleWords.some((_, start) => cyrillicQuery.every((word, offset) => {
+      const actual = cyrillicTitleWords[start + offset];
+      return actual !== undefined && (actual === word || (word.length >= 4 && stemWord(actual) === stemWord(word)));
+    }));
+    if (!orderedPhraseMatches) return false;
+  }
+
   return words.every((word) => {
     const isCyrillic = /[\u0400-\u04FF]/u.test(word);
     const stem = stemWord(word);
@@ -197,43 +235,45 @@ export function extractResolution(
     }
   }
 
+  const cleanValue = cleanDonorSource(value);
+
   // 1. Explicit 4K / UHD / 2160p
-  if (/(?:2160[pi]?|\b4k\b|\buhd\b|3840\s*x\s*\d{3,4}|4096\s*x\s*\d{3,4})/iu.test(value)) {
+  if (/(?:2160[pi]?|\b4k\b|\buhd\b|3840\s*x\s*\d{3,4}|4096\s*x\s*\d{3,4})/iu.test(cleanValue)) {
     return '2160p';
   }
 
   // 2. Explicit 2K / 1440p
-  if (/(?:1440[pi]?|\b2k\b|2560\s*x\s*\d{3,4})/iu.test(value)) {
+  if (/(?:1440[pi]?|\b2k\b|2560\s*x\s*\d{3,4})/iu.test(cleanValue)) {
     return '1440p';
   }
 
   // 3. Explicit 1080p / 1080i / Full HD
-  if (/(?:1080[pi]?|1920\s*x\s*\d{3,4}|full\s*hd|fhd)/iu.test(value)) {
+  if (/(?:1080[pi]?|1920\s*x\s*\d{3,4}|full\s*hd|fhd)/iu.test(cleanValue)) {
     return '1080p';
   }
 
   // 4. Explicit 720p / 720i / HD Ready / 1280x720
-  if (/(?:720p\b|720i\b|1280\s*x\s*(?:720|536|544|688|696|704|712|716|720)\b|hd\s*ready)/iu.test(value)) {
+  if (/(?:720p\b|720i\b|1280\s*x\s*(?:720|536|544|688|696|704|712|716|720)\b|hd\s*ready)/iu.test(cleanValue)) {
     return '720p';
   }
 
   // 5. Explicit 576p / 576i / 1024x576 / 720x576 (PAL SD)
-  if (/(?:576[pi]?|1024\s*x\s*(?:576|540|550|560|570|572|576)\b|720\s*x\s*576\b|768\s*x\s*576\b)/iu.test(value)) {
+  if (/(?:576[pi]?|1024\s*x\s*(?:576|540|550|560|570|572|576)\b|720\s*x\s*576\b|768\s*x\s*576\b)/iu.test(cleanValue)) {
     return '576p';
   }
 
   // 6. Explicit 480p / 480i / 848x480 / 854x480 / 720x480 / 704x384 / 720x400
-  if (/(?:480[pi]?|720\s*x\s*(?:480|400|384|416)\b|704\s*x\s*(?:384|400|480)\b|848\s*x\s*480\b|854\s*x\s*480\b|852\s*x\s*480\b|640\s*x\s*480\b|688\s*x\s*384\b|624\s*x\s*352\b)/iu.test(value)) {
+  if (/(?:480[pi]?|720\s*x\s*(?:480|400|384|416)\b|704\s*x\s*(?:384|400|480)\b|848\s*x\s*480\b|854\s*x\s*480\b|852\s*x\s*480\b|640\s*x\s*480\b|688\s*x\s*384\b|624\s*x\s*352\b)/iu.test(cleanValue)) {
     return '480p';
   }
 
   // 7. Explicit 360p / 360i / 640x360
-  if (/(?:360[pi]?|640\s*x\s*360\b|480\s*x\s*(?:360|272)\b|320\s*x\s*240\b)/iu.test(value)) {
+  if (/(?:360[pi]?|640\s*x\s*360\b|480\s*x\s*(?:360|272)\b|320\s*x\s*240\b)/iu.test(cleanValue)) {
     return '360p';
   }
 
   // 8. General Width x Height matcher anywhere in string (e.g. "1920x800", "1484x620", "1024x576", "704x384", "640x360")
-  const dimMatches = [...value.matchAll(/(?:^|[^\d])(\d{3,4})\s*[xх×*]\s*(\d{3,4})(?:[^\d]|$)/giu)];
+  const dimMatches = [...cleanValue.matchAll(/(?:^|[^\d])(\d{3,4})\s*[xх×*]\s*(\d{3,4})(?:[^\d]|$)/giu)];
   for (const match of dimMatches) {
     const dim1 = Number(match[1]);
     const dim2 = Number(match[2]);
@@ -251,20 +291,139 @@ export function extractResolution(
   }
 
   // 9. Format-based resolution inferences when explicit numbers are absent:
-  if (/(?:bdr(?:ip)?-avc|bdrip\b|bd-rip\b)/iu.test(value)) {
+  if (/(?:bdr(?:ip)?-avc|bdrip\b|bd-rip\b)/iu.test(cleanValue)) {
     return '576p';
   }
-  if (/(?:dvdrip|dvd-rip|dvdscr|dvd5|dvd9|\bdvd\b)/iu.test(value)) {
+  if (/(?:dvdrip|dvd-rip|dvdscr|dvd5|dvd9|\bdvd\b)/iu.test(cleanValue)) {
     return '480p';
   }
-  if (/(?:satrip|sat-rip|tvrip|tv-rip|vhsrip|vhs-rip|iptvrip)/iu.test(value)) {
+  if (/(?:satrip|sat-rip|tvrip|tv-rip|vhsrip|vhs-rip|iptvrip)/iu.test(cleanValue)) {
     return '480p';
   }
-  if (/(?:hdrip|hd-rip|web-dlrip|webrip|web-rip)/iu.test(value)) {
+  if (/(?:hdrip|hd-rip|web-dlrip|webrip|web-rip)/iu.test(cleanValue)) {
     return '720p';
   }
 
   return 'unknown';
+}
+
+// Prevent donor/master quality tags from overriding the actual encoded resolution.
+function cleanDonorSource(value: string): string {
+  let cleaned = value.replace(/[\[(](?:исходник|исх\.?|source|donor|master|от)\s*[:=-]?[^\])]+[\])]/giu, ' ');
+  cleaned = cleaned.replace(/(\b(?:bdrip|web-dlrip|webrip|hdrip|dlrip|dvdrip|hdtvrip)\b[^\[(\n]*?(?:\[\s*\d{3,4}[pi]\s*\]|\d{3,4}[pi])?)[^\[(\n]*\[[^\]]*(?:2160p|4k|1440p|1080p|720p)[^\]]*(?:web-dl|remux|bluray|blu-ray|h\.?26[45]|hevc|xebec|sofcj|-|\.)[^\]]*\]/giu, '$1');
+  cleaned = cleaned.replace(/(?:4k|2160p|1440p)\s*(?:->|-->|to|в|\/)\s*(\d{3,4}[pi])/giu, '$1');
+  if (/(?:1440|1080|720|576|480)[pi]\b|full\s*hd|\bfhd\b/iu.test(cleaned)) {
+    cleaned = cleaned.replace(/(?:transfer|трансфер|remaster(?:ed)?|ремастер|master|исходник|от|из)[\s._-]*(?:in[\s._-]*)?(?:4k|uhd|2160[pi]?)\b/giu, ' ');
+    cleaned = cleaned.replace(/\b(?:4k|uhd|2160[pi]?)[\s._-]*(?:transfer|трансфер|remaster(?:ed)?|ремастер|master|bdrip|web-?dlrip|webrip|hdrip|hd-?rip)\b/giu, (match) =>
+      match.replace(/\b(?:4k|uhd|2160[pi]?)\b/giu, ' ')
+    );
+  }
+  return cleaned;
+}
+
+/** Read the authoritative root name from a bencoded .torrent prefix. */
+export function extractTorrentRootName(data: Uint8Array): string | undefined {
+  const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  const latin = bytes.toString('latin1');
+  for (const key of ['name.utf-8', '4:name']) {
+    const match = latin.match(new RegExp(`${key.replace('.', '\\.')}(\\d+):`));
+    if (!match || match.index === undefined) continue;
+    const length = Number(match[1]);
+    const start = match.index + match[0].length;
+    if (!Number.isSafeInteger(length) || length <= 0 || start + length > bytes.length) continue;
+    const name = bytes.subarray(start, start + length).toString('utf8').trim();
+    if (name.length > 5) return name;
+  }
+  return undefined;
+}
+
+/** Reads the torrent root name and file paths from a bencoded metadata prefix. */
+export function extractTorrentNames(data: Uint8Array): string[] {
+  const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  let cursor = 0;
+  let rootName = '';
+  const fileNames: string[] = [];
+  const readString = (): string => {
+    const colon = bytes.indexOf(58, cursor);
+    if (colon < 0) throw new Error('Truncated bencode length');
+    const lengthText = bytes.toString('ascii', cursor, colon);
+    if (!/^\d+$/u.test(lengthText)) throw new Error('Invalid bencode length');
+    const length = Number(lengthText);
+    const start = colon + 1;
+    const end = start + length;
+    if (!Number.isSafeInteger(length) || end > bytes.length) throw new Error('Truncated bencode string');
+    cursor = end;
+    return bytes.toString('utf8', start, end);
+  };
+  const skipValue = (): void => {
+    const marker = bytes[cursor];
+    if (marker === 105) {
+      const end = bytes.indexOf(101, cursor + 1);
+      if (end < 0) throw new Error('Truncated integer');
+      cursor = end + 1;
+    } else if (marker === 108) {
+      cursor++;
+      while (bytes[cursor] !== 101) skipValue();
+      cursor++;
+    } else if (marker === 100) {
+      cursor++;
+      while (bytes[cursor] !== 101) { readString(); skipValue(); }
+      cursor++;
+    } else {
+      readString();
+    }
+  };
+  const readPath = (): string[] => {
+    if (bytes[cursor] !== 108) { skipValue(); return []; }
+    cursor++;
+    const parts: string[] = [];
+    while (bytes[cursor] !== 101) parts.push(readString());
+    cursor++;
+    return parts;
+  };
+  const readFiles = (): void => {
+    if (bytes[cursor] !== 108) { skipValue(); return; }
+    cursor++;
+    while (bytes[cursor] !== 101) {
+      if (bytes[cursor] !== 100) { skipValue(); continue; }
+      cursor++;
+      let path: string[] = [];
+      let utf8Path: string[] = [];
+      while (bytes[cursor] !== 101) {
+        const key = readString();
+        if (key === 'path') path = readPath();
+        else if (key === 'path.utf-8') utf8Path = readPath();
+        else skipValue();
+      }
+      cursor++;
+      const name = (utf8Path.length ? utf8Path : path).join('/').trim();
+      if (name) fileNames.push(name);
+    }
+    cursor++;
+  };
+  const readInfo = (): void => {
+    if (bytes[cursor] !== 100) return;
+    cursor++;
+    while (bytes[cursor] !== 101) {
+      const key = readString();
+      if (key === 'name.utf-8') rootName = readString().trim() || rootName;
+      else if (key === 'name') { const name = readString().trim(); if (!rootName) rootName = name; }
+      else if (key === 'files') readFiles();
+      else if (key === 'pieces') break;
+      else skipValue();
+    }
+  };
+  try {
+    if (bytes[cursor++] !== 100) return [];
+    while (bytes[cursor] !== 101) {
+      const key = readString();
+      if (key === 'info') { readInfo(); break; }
+      skipValue();
+    }
+  } catch {
+    // A ranged response can stop in the large pieces value after names were parsed.
+  }
+  return [...new Set([rootName, ...fileNames].filter((name) => name.length > 5))];
 }
 
 export function extractDnFromMagnet(magnetUrl?: string): string {
@@ -278,29 +437,49 @@ export function extractDnFromMagnet(magnetUrl?: string): string {
   }
 }
 
+export function extractDynamicRangeSignals(value: string): { sdr: boolean; hdr: boolean; dolbyVision: boolean } {
+  if (!value) return { sdr: false, hdr: false, dolbyVision: false };
+  const sdr = /\bsdr\b/iu.test(value);
+  const audioDvTag = /\|\s*(?:[dplarдплар]\s*,\s*)*dv\b|\bdv\s*,\s*[dplarдплар]\b/iu.test(value);
+  // Only an explicit Dolby Vision marker identifies DV. Bare MEL/FEL/P7/P8 tokens
+  // also occur in unrelated release metadata and must not promote HDR-only releases.
+  const dolbyVision = !audioDvTag && /dolby[\s._-]*vision|\bdovi\b|\b(?:dvhe|dvh1|dva1)\b|\bdv\b/iu.test(value);
+  const hdr = /hdr10[\s._-]*(?:\+|plus)|hdr[\s._-]*(?:\+|plus)|hdr10(?!\+|[\s._-]*plus)|\bhdr-10\b|\b(?:hdr|hlg|bt\.?2020|bt2020|wide[\s._-]*color[\s._-]*gamut|wcg)\b/iu.test(value);
+  return { sdr, hdr: !sdr && hdr, dolbyVision: !sdr && dolbyVision };
+}
+
 export function extractDynamicRange(value: string): DynamicRange {
   if (!value) return 'sdr';
-  // 1. Dolby Vision (Highest priority - DV releases often also contain HDR10 fallback)
-  if (
-    /dolby[\s\._-]*vision|\bdv\b|\bdovi\b|dvhe|dvh1|dva1|\b(?:p7|p8|profile[\s\._-]*[78])\b|\b(?:mel|fel)\b/iu.test(
-      value
-    )
-  ) {
-    return 'dolby-vision';
-  }
-  // 2. HDR10+ (Dynamic metadata HDR)
-  if (/hdr10[\s\._-]*(?:\+|plus)|hdr[\s\._-]*(?:\+|plus)/iu.test(value)) {
-    return 'hdr10plus';
-  }
-  // 3. HDR10 (Static metadata HDR)
-  if (/hdr10(?!\+|[\s\._-]*plus)|\bhdr-10\b/iu.test(value)) {
-    return 'hdr10';
-  }
-  // 4. HDR / HLG / Wide Color Gamut
-  if (/\b(?:hdr|hlg|bt\.?2020|bt2020|wide[\s\._-]*color[\s\._-]*gamut|wcg)\b/iu.test(value)) {
-    return 'hdr';
+  // An explicit SDR marker always wins over tags copied from donor/source text.
+  if (/\bsdr\b/iu.test(value)) return 'sdr';
+  const signals = extractDynamicRangeSignals(value);
+  if (signals.dolbyVision) return 'dolby-vision';
+  if (/hdr10[\s\._-]*(?:\+|plus)|hdr[\s\._-]*(?:\+|plus)/iu.test(value)) return 'hdr10plus';
+  if (/hdr10(?!\+|[\s\._-]*plus)|\bhdr-10\b/iu.test(value)) return 'hdr10';
+  if (signals.hdr) return 'hdr';
+  // 5. 4K/2160p 10-bit or 4K UHD Blu-ray/BDRemux HEVC releases without explicit SDR tag
+  const is4k = /\b(?:2160p|3840x2160|4k|uhd)\b/iu.test(value);
+  if (is4k) {
+    const is10Bit = /(?:10[\s_-]*(?:бит|bits?|bit)|main[\s_-]*10)/iu.test(value);
+    const isUhdRemuxHevc =
+      /\b(?:bdremux|bd[\s._-]*remux|uhd[\s._-]*blu[\s._-]*ray|blu[\s._-]*ray)\b/iu.test(value) &&
+      /\b(?:hevc|h\.?265|x265)\b/iu.test(value) &&
+      !/\bupscale\b/iu.test(value);
+    if (is10Bit || isUhdRemuxHevc) {
+      return 'hdr';
+    }
   }
   return 'sdr';
+}
+
+export function extractExplicitDynamicRange(value: string): DynamicRange | undefined {
+  if (/\bsdr\b/iu.test(value)) return 'sdr';
+  const signals = extractDynamicRangeSignals(value);
+  if (signals.dolbyVision) return 'dolby-vision';
+  if (/hdr10[\s._-]*(?:\+|plus)|hdr[\s._-]*(?:\+|plus)/iu.test(value)) return 'hdr10plus';
+  if (/hdr10(?!\+|[\s._-]*plus)|\bhdr-10\b/iu.test(value)) return 'hdr10';
+  if (signals.hdr) return 'hdr';
+  return undefined;
 }
 
 const COUNTRIES_LIST = [
@@ -665,16 +844,21 @@ export interface TopicDetails {
 }
 
 export function parseTopicHtml(html: string, customStudios: string[] = []): TopicDetails {
-  const withBreaks = html
+  // Strip recommendations so a related release's UHD/HDR tags cannot leak into this topic.
+  const cleanHtml = html
+    .replace(/(?:Другие раздачи|Похожие (?:раздачи|темы)|Связанные раздачи|Смотрите также)[\s\S]*$/iu, '')
+    .replace(/<div[^>]*id=["'](?:similar|related)[^"']*[\s\S]*$/iu, '');
+  const withBreaks = cleanHtml
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div|tr|li|h\d)>/gi, '\n');
   const $ = cheerio.load(withBreaks);
 
   const magnetUrl = $('a[href^="magnet:"]').first().attr('href')
-    || html.match(/magnet:\?xt=urn:btih:[a-zA-Z0-9]{32,64}[^\s"'<>]+/i)?.[0];
+    || cleanHtml.match(/magnet:\?xt=urn:btih:[a-zA-Z0-9]{32,64}[^\s"'<>]+/i)?.[0];
 
   const text = $('body').text();
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const releaseFilename = text.match(/[\p{L}\p{N}._-]+\.(?:mkv|avi|mp4|ts|m2ts)\b/iu)?.[0] || '';
 
   const translations: string[] = [];
   let videoText = '';
@@ -700,7 +884,7 @@ export function parseTopicHtml(html: string, customStudios: string[] = []): Topi
     const vidMatch = line.match(/(?:^|[^\p{L}\p{N}])(?:Видео|Качество(?: видео)?|Разрешение(?: экрана| видео)?|Параметры видео|Video(?:\s*quality)?|Resolution)\s*:\s*(.+)$/iu);
     if (vidMatch) {
       videoText = videoText ? `${videoText} | ${vidMatch[1]}` : vidMatch[1];
-    } else if (/(?:\d{3,4}\s*[xх×*]\s*\d{3,4}|(?:2160|1440|1080|720|576|480|360)[pi]\b)/iu.test(line)) {
+    } else if (/^(?:Format|Codec|Codec ID|Width|Height|Display aspect ratio|Color space|Color primaries|Transfer characteristics|Bit depth)\s*:\s*(.+)$/iu.test(line) || /(?:\d{3,4}\s*[xх×*]\s*\d{3,4}|(?:2160|1440|1080|720|576|480|360)[pi]\b)/iu.test(line)) {
       videoText = videoText ? `${videoText} | ${line}` : line;
     }
   }
@@ -723,7 +907,12 @@ export function parseTopicHtml(html: string, customStudios: string[] = []): Topi
   if (res === 'unknown') {
     res = extractResolution(text);
   }
-  const range = videoText ? extractDynamicRange(videoText) : extractDynamicRange(text);
+  const explicitRange = extractExplicitDynamicRange(releaseFilename) ?? extractExplicitDynamicRange(videoText);
+  const range = explicitRange ?? (/(?:10\s*бит|10\s*bit|main\s*10|bt\.?2020|hlg)/iu.test(videoText)
+    ? extractDynamicRange(videoText)
+    : /(?:8\s*бит|8\s*bit|bt\.?709)/iu.test(videoText)
+      ? 'sdr'
+      : undefined);
 
   return {
     magnetUrl,
@@ -752,7 +941,7 @@ export function isVideoRelease(rawTitle: string, category?: string): boolean {
   }
 
   // Strong video indicators (video quality, rip type, resolution, video codecs)
-  const hasVideoIndicator = /(?:bdr(?:ip)?|web-?dl(?:rip)?|web-?rip|dvd(?:rip)?|dvd-?[59]|sat-?rip|iptv|hdtv(?:rip)?|blu-?ray|remux|telecine|telesync|camrip|\b2160[pi]?\b|\b1440[pi]?\b|\b1080[pi]?\b|\b720[pi]?\b|\b576[pi]?\b|\b480[pi]?\b|\b360[pi]?\b|\b4k\b|\buhd\b|\bhevc\b|\bavc\b|\bx264\b|\bx265\b|\bh\.?264\b|\bh\.?265\b|\d{3,4}\s*[xх×]\s*\d{3,4})/iu.test(rawTitle);
+  const hasVideoIndicator = /(?:bdr(?:ip)?|web-?dl(?:rip)?|web-?rip|dvd(?:rip)?|dvd-?[59]|sat-?rip|iptv|hdtv(?:rip)?|blu-?ray|remux|filmscan(?:rip)?|film[\s._-]*scan(?:rip)?|telecine|telesync|camrip|\b2160[pi]?\b|\b1440[pi]?\b|\b1080[pi]?\b|\b720[pi]?\b|\b576[pi]?\b|\b480[pi]?\b|\b360[pi]?\b|\b4k\b|\buhd\b|\bhevc\b|\bavc\b|\bx264\b|\bx265\b|\bh\.?264\b|\bh\.?265\b|\d{3,4}\s*[xх×]\s*\d{3,4})/iu.test(rawTitle);
 
   // 2. Music / Soundtrack indicators in title:
   // If explicitly marked as soundtrack/score and lacks video indicators
@@ -805,7 +994,9 @@ export function isVideoRelease(rawTitle: string, category?: string): boolean {
 }
 
 export function detectContentType(value: string): Exclude<ContentType, 'all'> {
-  if (/реалити|reality\s*show|шоу\b/iu.test(value)) return 'reality';
+  const normalized = normaliseText(value);
+  if (REALITY_SHOW_TITLES.some((title) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${title.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/\s+/gu, '[\\s._-]+')}(?:$|[^\\p{L}\\p{N}])`, 'iu').test(normalized))) return 'reality';
+  if (/(?:реалити|reality\s*show|шоу(?=$|[^\p{L}\p{N}])|comedy\s*club|камеди\s*клаб|уральские\s+пельмени|квн|stand[ -]?up|стендап)/iu.test(value)) return 'reality';
   if (/(?:\bS\d{1,2}\b|сезон|с\.\d{1,2}\b|сери[ияй]|сериал|мультсериал|эпизод|season|выпуск|\[\s*\d+\s*[-–—]\s*\d+|\b\d+\s*из\s*\d+\b|\b\d{4}\s*[-–—]\s*\d{4}\b)/iu.test(value)) return 'series';
   return 'movie';
 }

@@ -68,7 +68,10 @@ const TITLE_SEARCH_ALIASES: Record<string, string[]> = {
   'женский stand up': ['женский стендап'],
   'женский стендап': ['женский stand up'],
   'что было дальше': ['чбд'],
-  'чбд': ['что было дальше']
+  'чбд': ['что было дальше'],
+  'одиссей': ['одиссея', 'the odyssey'],
+  'одиссея': ['одиссей', 'the odyssey'],
+  'the odyssey': ['одиссей', 'одиссея']
 };
 
 const KNOWN_TITLE_POSTERS: Record<string, string> = {
@@ -1095,6 +1098,10 @@ export class PosterService {
       // 0. Known title posters (instant 0ms lookup for common TV shows / reality)
       if (cleanTitle) {
         const normClean = normalizeTitle(cleanTitle);
+        const isOdyssey1997 = year === 1997 && ['одиссей', 'одиссея', 'theodyssey'].includes(normClean);
+        if (isOdyssey1997) {
+          return storePoster('https://torrentkino.org/images/posters/odissey-1997.webp');
+        }
         let known = KNOWN_TITLE_POSTERS[cleanTitle.toLowerCase()] || KNOWN_TITLE_POSTERS[normClean];
         if (!known) {
           for (const [key, posterUrl] of Object.entries(KNOWN_TITLE_POSTERS)) {

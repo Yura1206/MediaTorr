@@ -8,6 +8,8 @@ describe('titlesMatch', () => {
     expect(titlesMatch('Звёзды в джунглях', 'Звёзды в джунглях 3 сезон')).toBe(true);
     expect(titlesMatch('Breaking Bad', 'Во все тяжкие', 'Breaking Bad')).toBe(true);
     expect(titlesMatch('Интерстеллар', 'Интерстеллар')).toBe(true);
+    expect(titlesMatch('Одиссей', 'Одиссея')).toBe(true);
+    expect(titlesMatch('Одиссея', 'The Odyssey')).toBe(true);
   });
 
   it('rejects conflicting titles', () => {
@@ -23,6 +25,16 @@ describe('titlesMatch', () => {
 });
 
 describe('PosterService extraction', () => {
+  it('shares the correct 1997 Odyssey mini-series poster across title variants', async () => {
+    const service = new PosterService();
+    const odyssey = await service.resolvePoster('Одиссей', 1997, undefined, 'series');
+    const odysseya = await service.resolvePoster('Одиссея', 1997, undefined, 'movie');
+    const english = await service.resolvePoster('The Odyssey', 1997, undefined, 'series');
+    expect(odyssey).toBe('https://torrentkino.org/images/posters/odissey-1997.webp');
+    expect(odysseya).toBe(odyssey);
+    expect(english).toBe(odyssey);
+  });
+
   it('extracts image from MegaPeer description html', async () => {
     const service = new PosterService();
     const html = `

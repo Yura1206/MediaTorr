@@ -7,6 +7,7 @@ interface PersistedData {
   settings: AppSettings;
   history: string[];
   window?: { x?: number; y?: number; width: number; height: number; maximized?: boolean };
+  rutrackerCredentials?: { username: string; encryptedPassword: string };
 }
 
 const defaultProviders = (): AppSettings['providers'] => [
@@ -27,6 +28,7 @@ const defaults = (): PersistedData => ({
     customStudios: [],
     qualityAliases: [],
     magnetAction: 'ask',
+    quickPlayerApp: 'ask',
     rutrackerAuth: {
       authorized: false
     }
@@ -58,8 +60,8 @@ export class LocalStorage {
           ...initial.settings,
           ...parsed.settings,
           bypassBlocking: Boolean(parsed.settings?.bypassBlocking),
-          cloudflareWorkerUrl: parsed.settings?.cloudflareWorkerUrl || DEFAULT_CLOUDFLARE_WORKER_URL,
-          backupWorkerUrl: parsed.settings?.backupWorkerUrl || DEFAULT_BACKUP_WORKER_URL,
+          cloudflareWorkerUrl: DEFAULT_CLOUDFLARE_WORKER_URL,
+          backupWorkerUrl: DEFAULT_BACKUP_WORKER_URL,
           providers: initial.settings.providers.map((provider) => {
             const saved = savedProviders.find((item) => item.id === provider.id);
             return {
@@ -71,10 +73,12 @@ export class LocalStorage {
           rutrackerAuth: {
             authorized: isRuTrackerAuthorized,
             cookie: parsed.settings?.rutrackerAuth?.cookie,
+            userAgent: parsed.settings?.rutrackerAuth?.userAgent,
             username: parsed.settings?.rutrackerAuth?.username,
             updatedAt: parsed.settings?.rutrackerAuth?.updatedAt
           },
-          magnetAction: parsed.settings?.magnetAction ?? 'ask'
+          magnetAction: parsed.settings?.magnetAction ?? 'ask',
+          quickPlayerApp: parsed.settings?.quickPlayerApp ?? 'ask'
         }
       };
       setGatewayConfig({
@@ -102,6 +106,15 @@ export class LocalStorage {
     return this.data.settings.rutrackerAuth ? structuredClone(this.data.settings.rutrackerAuth) : undefined;
   }
 
+  get rutrackerCredentials(): PersistedData['rutrackerCredentials'] {
+    return this.data.rutrackerCredentials ? { ...this.data.rutrackerCredentials } : undefined;
+  }
+
+  async saveRuTrackerCredentials(credentials?: PersistedData['rutrackerCredentials']): Promise<void> {
+    this.data.rutrackerCredentials = credentials ? { ...credentials } : undefined;
+    await this.save();
+  }
+
   get history(): string[] { return [...this.data.history]; }
   get windowBounds(): PersistedData['window'] { return this.data.window ? { ...this.data.window } : undefined; }
 
@@ -125,6 +138,7 @@ export class LocalStorage {
       customStudios: (settings.customStudios || []).map((name) => name.trim()).filter(Boolean).slice(0, 100),
       qualityAliases: (settings.qualityAliases || []).filter((alias) => alias.term.trim() && ['720p', '1080p', '1440p', '2160p'].includes(alias.resolution)).map((alias) => ({ term: alias.term.trim().slice(0, 80), resolution: alias.resolution })).slice(0, 100),
       magnetAction: settings.magnetAction || 'ask',
+      quickPlayerApp: settings.quickPlayerApp || 'ask',
       rutrackerAuth: this.data.settings.rutrackerAuth
     };
     setGatewayConfig({

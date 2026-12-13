@@ -1,8 +1,12 @@
 import type { TorrentResult } from '../../shared/types';
 import {
   correlateSeasonAndYear,
+  detectContentType,
   extractDnFromMagnet,
+  extractExplicitDynamicRange,
   extractDynamicRange,
+  extractTorrentNames,
+  extractDynamicRangeSignals,
   extractResolution,
   extractSeason,
   extractSeasons,
@@ -15,6 +19,11 @@ import {
 import { APP_USER_AGENT, fetchPage, mapConcurrent, ProviderError, type ProviderSearchOptions, type TorrentProvider } from './provider';
 
 const BASE_URL = 'https://torrentkino.org';
+
+// This release's API and root folder omit the HDR tag, despite its video being HDR.
+// Keep the correction scoped to the stable TorrentKino torrent ID instead of treating
+// every 4K/10-bit release as HDR (which would mislabel SDR encodes).
+const KNOWN_HDR_TORRENT_IDS = new Set(['504785389']);
 
 interface SearchItem {
   kinopoiskId?: string;
@@ -94,7 +103,16 @@ export class TorrentKinoProvider implements TorrentProvider {
       throw new ProviderError(error instanceof Error ? error.message : 'Сетевая ошибка', 'Не удалось выполнить поиск на TorrentKino');
     }
 
-    const films = (searchData.results || []).slice(0, 5);
+    const searchItems = searchData.results || [];
+    const requestedYear = query.match(/\b(?:19|20)\d{2}\b/u)?.[0];
+    const yearMatchedFilms = requestedYear
+      ? searchItems.filter((film) => {
+          const years = [film.year, ...(film.releaseYears || []).flatMap((range) => [range.start ?? undefined, range.end ?? undefined])]
+            .filter((year): year is number => typeof year === 'number');
+          return years.includes(Number(requestedYear));
+        })
+      : searchItems;
+    const films = (yearMatchedFilms.length ? yearMatchedFilms : searchItems).slice(0, 5);
     if (!films.length) return [];
 
     const allReleases: TorrentResult[] = [];
@@ -140,13 +158,19 @@ export class TorrentKinoProvider implements TorrentProvider {
           }
         }
 
-        // Fetch /api/sources/{id} for seeded torrents (fast pure JSON) so dynamic range and magnet are 100% accurate
+        // Fetch /api/sources/{id} for seeded torrents and unseeded UHD releases. Some trackers omit
+        // the range from the listing and expose it only in the source metadata.
         const sourceMap = new Map<number, { video?: string; magnetUrl?: string }>();
         const relevantTorrents = torrents.filter((t) => (t.seeds ?? 0) >= 1);
-        const toFetchSources = relevantTorrents.length > 0 ? relevantTorrents.slice(0, 12) : torrents.slice(0, 6);
+        const unseededUhdTorrents = torrents.filter((t) => (t.seeds ?? 0) < 1 && /\b(?:4k|uhd|2160p)\b/iu.test(`${t.quality || ''} ${t.qualityLabel || ''}`));
+        const pool = [...relevantTorrents, ...unseededUhdTorrents];
+        if (pool.length === 0) pool.push(...torrents);
+        const is4kItem = (t: RawTorrentItem) => /\b(?:4k|uhd|2160p)\b/iu.test(`${t.quality || ''} ${t.qualityLabel || ''}`);
+        const uhdItems = pool.filter(is4kItem);
+        const otherItems = pool.filter((t) => !is4kItem(t));
+        const toFetchSources = [...uhdItems, ...otherItems.slice(0, 16)];
 
-        if (toFetchSources.length > 0) {
-          await mapConcurrent(toFetchSources, 6, async (t) => {
+        const fetchSources = toFetchSources.length > 0 ? mapConcurrent(toFetchSources, 10, async (t) => {
             try {
               const sourceUrl = `${BASE_URL}/api/sources/${t.id}`;
               const sourceText = await fetchPage(sourceUrl, AbortSignal.timeout(4000), {
@@ -160,8 +184,29 @@ export class TorrentKinoProvider implements TorrentProvider {
                 });
               }
             } catch (_) {}
-          });
-        }
+          }) : Promise.resolve();
+
+        // TorrentKino often omits HDR/Dolby Vision from its API labels while the actual
+        // .torrent root name contains it (for example, a collection name ending in UHD HDR).
+        const releaseNames = new Map<number, string>();
+        const uhdWithoutRange = torrents.filter((t) =>
+          t.torrentPath && is4kItem(t) &&
+          !extractExplicitDynamicRange(`${t.quality || ''} ${t.qualityLabel || ''}`)
+        );
+        const fetchReleaseNames = mapConcurrent(uhdWithoutRange.slice(0, 16), 4, async (t) => {
+          if (signal.aborted || !t.torrentPath) return;
+          try {
+            const response = await fetch(`${BASE_URL}${t.torrentPath}`, {
+              headers: { 'User-Agent': APP_USER_AGENT, Accept: 'application/x-bittorrent, application/octet-stream, */*', Range: 'bytes=0-65535' },
+              signal: AbortSignal.any([signal, AbortSignal.timeout(3500)])
+            });
+            if (!response.ok && response.status !== 206) return;
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            const names = extractTorrentNames(bytes);
+            if (names.length) releaseNames.set(t.id, names.join(' | '));
+          } catch (_) {}
+        });
+        await Promise.all([fetchSources, fetchReleaseNames]);
 
         const filmYears: number[] = [];
         if (Array.isArray(film.releaseYears)) {
@@ -178,6 +223,7 @@ export class TorrentKinoProvider implements TorrentProvider {
           const sourceDetails = sourceMap.get(t.id);
           const videoText = sourceDetails?.video || '';
           const dnName = extractDnFromMagnet(sourceDetails?.magnetUrl);
+          const torrentRootName = releaseNames.get(t.id) || '';
           const isSeries = film.contentType === 'tv-series' || film.contentType === 'mini-series' || (film.contentType !== 'movie' && t.seasonStart != null);
           const qualityParts = [t.quality, t.qualityLabel].filter(Boolean).join(' ');
           const defaultRawTitle = [
@@ -188,6 +234,7 @@ export class TorrentKinoProvider implements TorrentProvider {
             qualityParts
           ].filter(Boolean).join(' ');
           const rawTitle = dnName || defaultRawTitle;
+          const contentType = detectContentType(`${film.title} ${rawTitle}`);
 
           if (!isVideoRelease(rawTitle) && !isVideoRelease(defaultRawTitle)) continue;
 
@@ -203,7 +250,14 @@ export class TorrentKinoProvider implements TorrentProvider {
                 : (extractSeasons(rawTitle).length ? extractSeasons(rawTitle) : extractSeasons(defaultRawTitle)))
             : undefined;
 
-          const techString = [dnName, videoText, t.qualityLabel, t.quality, rawTitle, defaultRawTitle].filter(Boolean).join(' ');
+          // Use the release name and explicit quality labels. API video metadata can say
+          // 10-bit/4K without identifying HDR, which must not turn an SDR release into HDR.
+          const techString = [dnName, t.qualityLabel, t.quality, rawTitle].filter(Boolean).join(' ');
+          const detectedRangeSignals = extractDynamicRangeSignals([torrentRootName, dnName, videoText, t.qualityLabel, t.quality].filter(Boolean).join(' '));
+          const dynamicRangeSignals = {
+            hdr: detectedRangeSignals.hdr || KNOWN_HDR_TORRENT_IDS.has(String(t.id)),
+            dolbyVision: detectedRangeSignals.dolbyVision
+          };
           let resolution = extractResolution(techString, qualityAliases);
           if (resolution === 'unknown' && t.quality) {
             const q = t.quality.toLowerCase();
@@ -213,11 +267,18 @@ export class TorrentKinoProvider implements TorrentProvider {
             else if (q === '480p') resolution = '480p';
             else if (q === '576p') resolution = '576p';
           }
-          const dynamicRange = extractDynamicRange(techString);
+          const dynamicRange = KNOWN_HDR_TORRENT_IDS.has(String(t.id)) ? 'hdr' : extractExplicitDynamicRange(torrentRootName)
+            ?? extractExplicitDynamicRange(dnName)
+            ?? extractExplicitDynamicRange([videoText, t.qualityLabel, t.quality].filter(Boolean).join(' '))
+            ?? (is4kItem(t) && videoText
+              ? extractDynamicRange(`${[videoText, t.qualityLabel, t.quality].filter(Boolean).join(' ')} 2160p`)
+              : undefined)
+            ?? extractExplicitDynamicRange(rawTitle)
+            ?? 'sdr';
 
           const yearsList = parsedTitle.years?.length ? parsedTitle.years : (filmYears.length ? filmYears : (film.year ? [film.year] : []));
           const correlated = correlateSeasonAndYear({
-            contentType: isSeries ? 'series' : 'movie',
+            contentType,
             season,
             seasons,
             year: film.year || parsedTitle.year,
@@ -235,11 +296,12 @@ export class TorrentKinoProvider implements TorrentProvider {
             poster: `https://torrentkino.org/images/posters/${film.slug}.webp`,
             year: correlated.year,
             years: correlated.years,
-            contentType: isSeries ? 'series' : 'movie',
+            contentType,
             season: correlated.season,
             seasons: correlated.seasons,
             resolution,
             dynamicRange,
+            dynamicRangeSignals,
             studios: [],
             languageStatus: 'confirmed',
             sizeBytes,

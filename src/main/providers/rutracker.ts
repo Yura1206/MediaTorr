@@ -2,12 +2,50 @@ import * as cheerio from 'cheerio';
 import type { RuTrackerAuth, TorrentResult } from '../../shared/types';
 import {
   correlateSeasonAndYear,
-  detectContentType, extractDynamicRange, extractResolution, extractSeason, extractSeasons, extractStudios,
+  detectContentType, extractDynamicRange, extractDynamicRangeSignals, extractExplicitDynamicRange, extractResolution, extractSeason, extractSeasons, extractStudios,
   formatBytes, isVideoRelease, parseRussianDate, parseSizeBytes, relevanceFor, russianLanguageStatus, titleFromRelease
 } from '../lib/metadata';
-import { encodeWin1251, type Fetcher, fetchPage, ProviderError, type ProviderSearchOptions, type TorrentProvider } from './provider';
+import { APP_USER_AGENT, encodeWin1251, type Fetcher, fetchPage, mapConcurrent, ProviderError, type ProviderSearchOptions, type TorrentProvider } from './provider';
 
 const BASE_URL = 'https://rutracker.org';
+
+/** RuTracker puts codec details inside the post body, sometimes split across
+ * nested spans/line breaks. Extract it from the whole post body instead of
+ * relying on one exact table-cell selector. */
+export function extractRutrackerVideoBlock(topicHtml: string): string {
+  const $ = cheerio.load(topicHtml);
+  const bodies = $('td.post_body, div.post_body').toArray();
+  for (const body of bodies) {
+    const bodyElement = $(body);
+    for (const label of bodyElement.find('.post-b').toArray()) {
+      if ($(label).text().trim().replace(/:$/u, '').trim().toLocaleLowerCase('ru-RU') !== 'видео') continue;
+
+      // On RuTracker, the label and value are separate siblings and the field
+      // ends at <hr>. Element.text() joins "BDMV" + "Видео" without a space,
+      // so parsing flattened text can miss the label boundary entirely.
+      const value: string[] = [];
+      let sibling = label.next;
+      while (sibling) {
+        if (sibling.type === 'tag') {
+          const classes = sibling.attribs?.class?.split(/\s+/u) ?? [];
+          if (sibling.name === 'hr' || classes.includes('post-b')) break;
+          value.push($(sibling).text());
+        } else if (sibling.type === 'text') {
+          value.push(sibling.data);
+        }
+        sibling = sibling.next;
+      }
+      const result = value.join(' ').replace(/^\s*:\s*/u, '').replace(/[\s\u00a0]+/gu, ' ').trim();
+      if (result) return result;
+    }
+  }
+
+  // Fallback for older topic markup without the current .post-b labels.
+  const flattened = $.root().text().replace(/[\s\u00a0]+/gu, ' ').trim();
+  const fallback = flattened.match(/Видео\s*:\s*([\s\S]*?)(?=\s*(?:Аудио(?:\s+\d+)?|Субтитры?|Скриншоты?)\s*:|$)/iu)?.[1]?.trim();
+  if (fallback) return fallback;
+  return '';
+}
 
 export class RutrackerProvider implements TorrentProvider {
   readonly id = 'rutracker';
@@ -132,10 +170,51 @@ export class RutrackerProvider implements TorrentProvider {
       });
     });
 
+    // Search titles do not always carry the range tag. RuTracker's topic post has
+    // an authoritative technical "Видео:" line; inspect UHD entries that lack an
+    // explicit range in their title before showing the search results.
+    const uhdMissingRange = results.filter((item) =>
+      item.torrentUrl &&
+      /(?:2160p|\b4k\b|\buhd\b)/iu.test(item.rawTitle) &&
+      (item.dynamicRange === 'sdr' || item.dynamicRange === 'unknown')
+    );
+    await mapConcurrent(uhdMissingRange.slice(0, 12), 4, async (item) => {
+      if (signal.aborted || !item.torrentUrl) return;
+      try {
+        // Topic metadata may identify HDR in the technical "Видео" field even when
+        // neither the release title nor the .torrent root name contains the tag.
+        // The gateway cascade can take up to ~28 seconds (Worker then Supabase).
+        // A 5-second outer timeout aborted the fallback before it could respond,
+        // silently leaving these releases classified as SDR.
+        const topicSignal = AbortSignal.any([signal, AbortSignal.timeout(32_000)]);
+        const topicHtml = this.pageLoader
+          ? await this.pageLoader(item.pageUrl, topicSignal)
+          : await fetchPage(item.pageUrl, topicSignal, 'win1251', {
+              Cookie: auth.cookie || '',
+              'User-Agent': auth.userAgent || APP_USER_AGENT
+            });
+        const videoBlock = extractRutrackerVideoBlock(topicHtml);
+        const topicRange = extractExplicitDynamicRange(videoBlock);
+        if (topicRange) {
+          item.dynamicRange = topicRange;
+          const signals = extractDynamicRangeSignals(videoBlock);
+          item.dynamicRangeSignals = { hdr: signals.hdr, dolbyVision: signals.dolbyVision };
+        }
+
+        if (!videoBlock) {
+          console.warn(`[RuTracker metadata] Topic ${item.providerItemId ?? item.id}: no “Видео:” field found in ${topicHtml.length} chars of topic HTML.`);
+        }
+      } catch (error) {
+        // Metadata enrichment is optional; retain the result but make failures
+        // diagnosable without logging cookies, credentials, or page contents.
+        console.warn(`[RuTracker metadata] Topic ${item.providerItemId ?? item.id}: topic metadata fetch/parse failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+
     return results;
   }
 
-  async check(signal: AbortSignal = AbortSignal.timeout(12_000)): Promise<void> {
+  async check(signal: AbortSignal = AbortSignal.timeout(30_000)): Promise<void> {
     const auth = this.getAuth();
     if (!auth?.authorized) {
       throw new ProviderError(

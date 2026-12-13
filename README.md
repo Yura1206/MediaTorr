@@ -1,11 +1,11 @@
-# <img src="assets/icon.png" width="28" height="28" alt="Поисковик торрентов" /> Поисковик торрентов
+# <img src="assets/icon.png" width="28" height="28" alt="MediaTorr" /> MediaTorr
 
-[![Версия](https://img.shields.io/badge/Версия-v1.2.0-blue.svg)](https://github.com/Yura1206/poisk_torrentov/releases)
-[![Платформа](https://img.shields.io/badge/Платформа-Windows%2010%20%7C%2011%20(64--bit)-0078D6.svg)](https://github.com/Yura1206/poisk_torrentov/releases)
+[![Версия](https://img.shields.io/badge/Версия-v1.4.0-blue.svg)](https://github.com/Yura1206/MediaTorr/releases)
+[![Платформа](https://img.shields.io/badge/Платформа-Windows%2010%20%7C%2011%20(64--bit)-0078D6.svg)](https://github.com/Yura1206/MediaTorr/releases)
 [![VirusTotal](https://img.shields.io/badge/VirusTotal-Безопасно%20(0%20угроз)-brightgreen.svg)](https://www.virustotal.com/gui/file/45d69a2b9a1f65c4cd68675142f220f948148ea3ac7655355a808d5dd1f44f5b)
 [![Лицензия](https://img.shields.io/badge/Лицензия-MIT-yellow.svg)](LICENSE)
 
-**Поисковик торрентов** — современное, быстрое и удобное настольное приложение для Windows, объединяющее поиск фильмов, сериалов и телешоу по крупнейшим русскоязычным каталогам (RuTracker, RuTor, NNM-Club, MegaPeer, TorrentKino) в едином интерфейсе.
+**MediaTorr** — современное, быстрое и удобное настольное приложение для Windows, объединяющее поиск фильмов, сериалов и телешоу по крупнейшим русскоязычным каталогам (RuTracker, RuTor, NNM-Club, MegaPeer, TorrentKino) в едином интерфейсе.
 
 Больше не нужно вручную открывать десятки сайтов: приложение параллельно опрашивает базы, группирует результаты по фильмам с официальными постерами, подтягивает рейтинги **Кинопоиска** и **IMDb** с прямыми ссылками на отзывы зрителей, позволяет мгновенно фильтровать раздачи по типу контента (фильмы, сериалы, шоу), качеству, динамическому диапазону, сезонам, годам и источникам, запускать онлайн-просмотр видео без ожидания скачивания и обеспечивает стабильный доступ через **встроенный обход блокировок для России**.
 
@@ -17,10 +17,10 @@
 
 | Вариант | Описание | Ссылка на скачивание |
 | :--- | :--- | :--- |
-| ⚡ **Портативная версия (Portable .exe)** | Один исполняемый файл. Работает из любой папки или с USB-накопителя без установки. | 👉 [**Скачать Poiskovik_torrentov.exe**](https://github.com/Yura1206/poisk_torrentov/releases/latest/download/Poiskovik_torrentov.exe) |
-| 📦 **Распакованная версия (Unpacked .zip)** | Архив с готовой папкой программы. Обеспечивает максимальную скорость старта приложения. | 👉 [**Скачать Poiskovik_torrentov_unpacked.zip**](https://github.com/Yura1206/poisk_torrentov/releases/latest/download/Poiskovik_torrentov_unpacked.zip) |
+| ⚡ **Портативная версия (Portable .exe)** | Один исполняемый файл. Работает из любой папки или с USB-накопителя без установки. | 👉 [**Скачать MediaTorr.exe**](https://github.com/Yura1206/MediaTorr/releases/latest/download/MediaTorr.exe) |
+| 📦 **Распакованная версия (Unpacked .zip)** | Архив с готовой папкой программы. Обеспечивает максимальную скорость старта приложения. | 👉 [**Скачать MediaTorr_unpacked.zip**](https://github.com/Yura1206/MediaTorr/releases/latest/download/MediaTorr_unpacked.zip) |
 
-> 🔗 Все выпуски и история обновлений программы: **[Страница релизов на GitHub](https://github.com/Yura1206/poisk_torrentov/releases)**.
+> 🔗 Все выпуски и история обновлений программы: **[Страница релизов на GitHub](https://github.com/Yura1206/MediaTorr/releases)**.
 
 ---
 
@@ -37,55 +37,58 @@
 
 ---
 
-## 📸 Скриншоты программы
+<details>
+<summary>📸 Скриншоты программы</summary>
 
 > 🔍 *Все скриншоты кликабельны: нажмите на любую картинку, чтобы открыть её в оригинальном полном разрешении без сжатия (2560×1440).*
 
 ### 1. Главный экран поиска
 Лаконичный темный интерфейс, строка поиска с историей запросов и поддержкой голосового ввода.
-[![Главный экран поиска](assets/screenshots/01_main_search.jpg)](https://raw.githubusercontent.com/Yura1206/poisk_torrentov/main/assets/screenshots/01_main_search.jpg)
+[![Главный экран поиска](assets/screenshots/01_main_search.jpg)](https://raw.githubusercontent.com/Yura1206/MediaTorr/main/assets/screenshots/01_main_search.jpg)
 
 ---
 
 ### 2. Голосовой поиск
 Встроенное распознавание русской речи в один клик: назовите фильм, сериал или шоу в микрофон без набора на клавиатуре с поддержкой сложных составных названий.
-[![Голосовой поиск](assets/screenshots/02_voice_search.jpg)](https://raw.githubusercontent.com/Yura1206/poisk_torrentov/main/assets/screenshots/02_voice_search.jpg)
+[![Голосовой поиск](assets/screenshots/02_voice_search.jpg)](https://raw.githubusercontent.com/Yura1206/MediaTorr/main/assets/screenshots/02_voice_search.jpg)
 
 ---
 
 ### 3. Умные подсказки и исправление опечаток
 Автоматическое обнаружение неточностей в названии («Возможно, вы имели в виду...») с мгновенным поиском исправленного варианта или сохранением исходного текста.
-[![Умные подсказки и автоисправление](assets/screenshots/03_did_you_mean_autocorrect.jpg)](https://raw.githubusercontent.com/Yura1206/poisk_torrentov/main/assets/screenshots/03_did_you_mean_autocorrect.jpg)
+[![Умные подсказки и автоисправление](assets/screenshots/03_did_you_mean_autocorrect.jpg)](https://raw.githubusercontent.com/Yura1206/MediaTorr/main/assets/screenshots/03_did_you_mean_autocorrect.jpg)
 
 ---
 
 ### 4. Результаты поиска: режим постеров и расширенные фильтры
 Сетка постеров высокого разрешения, бейджи качества (2160p 4K, 1080p, HDR, Dolby Vision), количество раздающих и качающих, а также панель быстрых фильтров: **Тип контента** (Фильм / Сериал / Шоу), **Разрешение видео**, **Динамический диапазон**, а также компактные выпадающие списки **Источника**, **Года** и **Сезона**.
-[![Результаты поиска: сетка постеров и фильтры](assets/screenshots/04_results_grid_posters.jpg)](https://raw.githubusercontent.com/Yura1206/poisk_torrentov/main/assets/screenshots/04_results_grid_posters.jpg)
+[![Результаты поиска: сетка постеров и фильтры](assets/screenshots/04_results_grid_posters.jpg)](https://raw.githubusercontent.com/Yura1206/MediaTorr/main/assets/screenshots/04_results_grid_posters.jpg)
 
 ---
 
 ### 5. Онлайн-просмотр видео без скачивания
 Интеграция с локальным сервером **TorrServer**: воспроизведение фильма прямо из раздачи через внешний видеоплеер (VLC Media Player, MPC-HC) или прямо в окне браузера.
-[![Выбор видеоплеера для онлайн-просмотра](assets/screenshots/05_player_selection_streaming.jpg)](https://raw.githubusercontent.com/Yura1206/poisk_torrentov/main/assets/screenshots/05_player_selection_streaming.jpg)
+[![Выбор видеоплеера для онлайн-просмотра](assets/screenshots/05_player_selection_streaming.jpg)](https://raw.githubusercontent.com/Yura1206/MediaTorr/main/assets/screenshots/05_player_selection_streaming.jpg)
 
 ---
 
 ### 6. Карточка раздачи с рейтингами и отзывами
 Подробная внутренняя карточка раздачи с актуальными оценками **Кинопоиска** и **IMDb**, прямыми кликабельными ссылками на страницы с отзывами зрителей, быстрым запуском раздачи, копированием Magnet-ссылки, переходом на первоисточник и скачиванием `.torrent`-файла.
-[![Карточка раздачи с рейтингами и отзывами](assets/screenshots/06_movie_details_reviews.jpg)](https://raw.githubusercontent.com/Yura1206/poisk_torrentov/main/assets/screenshots/06_movie_details_reviews.jpg)
+[![Карточка раздачи с рейтингами и отзывами](assets/screenshots/06_movie_details_reviews.jpg)](https://raw.githubusercontent.com/Yura1206/MediaTorr/main/assets/screenshots/06_movie_details_reviews.jpg)
 
 ---
 
 ### 7. Результаты поиска: режим списка и объединённый hover-тултип
 Компактный табличный вид раздач. При наведении курсора мыши на раздачу мгновенно отображается объединённый информационный блок: постер и окно с подробностями релиза (озвучка, кодеки, перевод), расположенное выше постера без перекрытия.
-[![Результаты поиска: список и подробности над постером](assets/screenshots/07_results_list_hover_details.jpg)](https://raw.githubusercontent.com/Yura1206/poisk_torrentov/main/assets/screenshots/07_results_list_hover_details.jpg)
+[![Результаты поиска: список и подробности над постером](assets/screenshots/07_results_list_hover_details.jpg)](https://raw.githubusercontent.com/Yura1206/MediaTorr/main/assets/screenshots/07_results_list_hover_details.jpg)
 
 ---
 
 ### 8. Настройки программы и обход блокировок для РФ
 Быстрая проверка доступности всех пяти трекеров, тестирование скорости и доступности прокси-шлюзов обхода блокировок (Основной и Резервный с замером пинга), раздельное тестирование источников постеров (TorrentKino, Film.ru, Кинопоиск), выбор торрент-клиента по умолчанию (qBittorrent, uTorrent, Transmission и др.) и настройка предпочтительного видеоплеера.
-[![Настройки программы](assets/screenshots/08_settings_trackers_proxy.jpg)](https://raw.githubusercontent.com/Yura1206/poisk_torrentov/main/assets/screenshots/08_settings_trackers_proxy.jpg)
+[![Настройки программы](assets/screenshots/08_settings_trackers_proxy.jpg)](https://raw.githubusercontent.com/Yura1206/MediaTorr/main/assets/screenshots/08_settings_trackers_proxy.jpg)
+
+</details>
 
 ---
 
@@ -123,6 +126,16 @@
 - 🔒 **Конфиденциальность и безопасность:**
   - Без рекламы, скрытых процессов и телеметрии.
   - Все сессии, история поиска и настройки сохраняются строго локально на вашем компьютере (`%APPDATA%`).
+
+---
+
+## 📝 Изменения v1.4.0 (по сравнению с v1.3.0)
+
+- Расширен словарь названий реалити-шоу и шоу; все трекеры, включая TorrentKino, используют общую классификацию.
+- Уточнено сопоставление названий: поиск учитывает порядок слов, чтобы исключать похожие фильмы из других франшиз.
+- Исправлено определение HDR из поля «Видео» RuTracker.
+- Улучшено уведомление после скачивания `.torrent`: имя файла находится на отдельной строке, ширина подстраивается под название.
+- Исправлены ошибки запуска воспроизведения и завершения TorrServer при закрытии приложения.
 
 ---
 

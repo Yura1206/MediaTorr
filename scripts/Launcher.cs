@@ -11,10 +11,10 @@ static class Program {
     static void Main(string[] args) {
         try {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string targetExe = Path.Combine(baseDir, "app", "Поисковик торрентов.exe");
+            string targetExe = Path.Combine(baseDir, "app", "MediaTorr.exe");
             
             if (!File.Exists(targetExe)) {
-                MessageBox(IntPtr.Zero, "Не найден исполняемый файл приложения:\n" + targetExe, "Поисковик торрентов", 0x10);
+                MessageBox(IntPtr.Zero, "Не найден исполняемый файл приложения:\n" + targetExe, "MediaTorr", 0x10);
                 return;
             }
 
@@ -28,7 +28,7 @@ static class Program {
 
             Process.Start(startInfo);
         } catch (Exception ex) {
-            MessageBox(IntPtr.Zero, "Ошибка при запуске программы:\n" + ex.Message, "Поисковик торрентов", 0x10);
+            MessageBox(IntPtr.Zero, "Ошибка при запуске программы:\n" + ex.Message, "MediaTorr", 0x10);
         }
     }
 }
