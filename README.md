@@ -2,7 +2,7 @@
 
 [![Версия](https://img.shields.io/badge/Версия-v1.4.0-blue.svg)](https://github.com/Yura1206/MediaTorr/releases)
 [![Платформа](https://img.shields.io/badge/Платформа-Windows%2010%20%7C%2011%20(64--bit)-0078D6.svg)](https://github.com/Yura1206/MediaTorr/releases)
-[![VirusTotal](https://img.shields.io/badge/VirusTotal-Безопасно%20(0%20угроз)-brightgreen.svg)](https://www.virustotal.com/gui/file/45d69a2b9a1f65c4cd68675142f220f948148ea3ac7655355a808d5dd1f44f5b)
+[![VirusTotal](https://img.shields.io/badge/VirusTotal-0%20угроз%20%2F%2061%20антивирус-brightgreen.svg)](https://www.virustotal.com/gui/file/4487b6af04cb24a1f4da53971c98f909efefab570b5e5b67bd123c5537e699c2)
 [![Лицензия](https://img.shields.io/badge/Лицензия-MIT-yellow.svg)](LICENSE)
 
 **MediaTorr** — современное, быстрое и удобное настольное приложение для Windows, объединяющее поиск фильмов, сериалов и телешоу по крупнейшим русскоязычным каталогам (RuTracker, RuTor, NNM-Club, MegaPeer, TorrentKino) в едином интерфейсе.
@@ -25,8 +25,9 @@
 ---
 
 ### 🛡️ Безопасность и проверка VirusTotal
-Файлы проверены сервисом VirusTotal 62 антивирусными базами — угроз и вредоносного кода не обнаружено (0 срабатываний):  
-👉 **[Открыть полный отчёт проверки на VirusTotal](https://www.virustotal.com/gui/file/45d69a2b9a1f65c4cd68675142f220f948148ea3ac7655355a808d5dd1f44f5b)**
+Файлы проверены сервисом VirusTotal 61 антивирусной базой — угроз и вредоносного кода не обнаружено (0 срабатываний):
+
+👉 **[Открыть полный отчёт проверки на VirusTotal](https://www.virustotal.com/gui/file/4487b6af04cb24a1f4da53971c98f909efefab570b5e5b67bd123c5537e699c2)**
 
 > 💡 **Первый запуск в Windows (SmartScreen):**  
 > Поскольку программа является независимым бесплатным проектом без платной цифровой подписи корпорации Microsoft, фильтр **SmartScreen** при первом запуске может показать предупреждение.  
